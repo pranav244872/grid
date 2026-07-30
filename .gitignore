@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+.venv
+
+# Data & Models (Do not commit large datasets or trained binaries)
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+*.zip
+*.tar.gz
+*.csv
+*.parquet
+*.pkl
+*.joblib
+*.onnx
+
+# Environment & Credentials
+.env
+.env.local
+*.key
+*.pem
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
+
+# Dashboard / Node build artifacts
+frontend/node_modules/
+frontend/build/
+frontend/dist/
+frontend/.next/
