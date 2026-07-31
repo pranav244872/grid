@@ -113,3 +113,29 @@ training/          DEV ONLY (never in the image)        — data_processing/, mo
 **Honest SHAP finding**: the three new features do **not** crack Model A's top-15 SHAP — they are weak *abandonment* predictors. Their value is in **Model B's cause tagging** (RC_COMPARISON now detected via category concentration) and in the **semantic validation evidence** above. The demo narrative should lead with the cause-classification story, not claim the new features drive risk detection.
 
 Endpoint verified post-rebuild: `POST /api/evaluate_session` with `same_category_ratio=0.6667`, `search_result_ctr=0.25` → `at_risk: true` (79% ≥ 0.7889), `RC_PRICE`, Hindi intervention, 82% confidence.
+
+---
+
+## 6. Live-Container Scenario Suite (all 6 causes + boundary + guardrail)
+
+`training/agents/test_live_endpoint.py` POSTs 11 crafted sessions to the running container. **All 6 root causes verified through the live API**, including the brand-new `same_category_ratio >= 0.6 AND skus >= 3` RC_COMPARISON code path (never exercised before outside offline training):
+
+| Scenario | Session shape | Result |
+|---|---|---|
+| S1 PRICE (removal) | `removes=1` (Priority 1) | RC_PRICE ✓ |
+| S2 QUALITY | `det=3, skus=2, dur=60, no search` | RC_QUALITY ✓ |
+| S3 COMPARISON — ratio path (NEW) | `skus=3, ratio=0.6667, det=1, no search` | RC_COMPARISON ✓ |
+| S4 COMPARISON — search path | `search=1, ctr=0.3` | RC_COMPARISON ✓ |
+| S5 DELIVERY | `max=3, det=1, dur=40` | RC_DELIVERY ✓ |
+| S6 LOW_INTENT | `dur=7s (< p25), 6 actions` | RC_LOW_INTENT ✓ |
+| S7 GENERIC — boundary | `dur=8s (> 7.5s), identical otherwise` | RC_GENERIC ✓ |
+| S9 GENERIC — 30s cap boundary | `dur=31s, 1 action` | RC_GENERIC ✓ |
+| S10 PRICE (premium) | `max=9` | RC_PRICE ✓ |
+
+### Guardrail evidence (the 0.60 confidence check is NOT vacuous)
+
+Near the recalibrated 7.5s quick-exit boundary, Model B's `max predict_proba` drops **0.630 → 0.490** (delta 0.141) across a 1-second duration change, and the **guardrail fires** on the 8s side (fallback intervention instead of a confident recommendation). This is concrete evidence that confidence is fractional near real decision boundaries — not pinned at 99% everywhere.
+
+### Finding: LOW_INTENT 30s-cap branch is unreachable live
+
+Sessions matching the `actions <= 1 AND duration <= 30` branch (e.g., 25s, 1 action) are rated **0.67 risk by Model A — below the 0.7889 threshold**, so Model B never runs and the wishlist-reminder intervention never fires for them. The `duration <= 7.5s` quick-exit branch IS reachable live (dense quick exits like 7s/6-actions rate 0.94 risk). Implication: the low-urgency wishlist nudge effectively serves only dense quick-exit sessions; sparse one-event sessions are treated as organic. This is consistent with the honest threshold tradeoff (Model A sensitivity 0.59 at Youden's J) and is stated here so the demo narrative doesn't overclaim LOW_INTENT coverage.

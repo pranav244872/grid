@@ -214,7 +214,7 @@ English: "{text}"
         # Agent 2: Risk & Intent ML Agent (Model A)
         proba = float(self.model_a.predict_proba(X_input)[0, 1])
         
-        # Threshold Evaluation: Youden's J (0.7801) or Demo Mode Sensitive (0.7000)
+        # Threshold Evaluation: Youden's J (0.7889) or Demo Mode Sensitive (0.7000)
         active_threshold = override_threshold if override_threshold is not None else (0.7000 if demo_mode else self.best_threshold)
         at_risk = proba >= active_threshold
         
