@@ -39,7 +39,7 @@ pipeline = MultiAgentPipeline()
 # --- Schemas ---
 class SessionInput(BaseModel):
     session_id_hash: str = Field(default="test_session_demo")
-    session_duration_sec: float = Field(default=140.0, ge=0)
+    session_duration_sec: float = Field(default=90.0, ge=0, le=120.0)
     total_product_actions: int = Field(default=5, ge=0)
     detail_views: int = Field(default=3, ge=0)
     remove_from_cart_count: int = Field(default=1, ge=0)

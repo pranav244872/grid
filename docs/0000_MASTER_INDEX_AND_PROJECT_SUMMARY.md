@@ -34,6 +34,7 @@ The system transitions traditional e-commerce cart abandonment from static blank
 | **`0012`** | [0012_AI_MICROSERVICE_DOCKERIZATION.md](file:///home/pranav/del/grid/docs/0012_AI_MICROSERVICE_DOCKERIZATION.md) | **AI Microservice Docker Containerization & Microservice Architecture Refactoring** |
 | **`0013`** | [0013_HONEST_BASELINE_AND_SHAP_EXPLAINABILITY.md](file:///home/pranav/del/grid/docs/0013_HONEST_BASELINE_AND_SHAP_EXPLAINABILITY.md) | **Honest 21-Feature Baseline Restored (0.6589 AUC) & Additive SHAP Explainability Layer** |
 | **`0014`** | [0014_HONEST_DATASET_RESTORATION_AND_SELF_CONTAINED_MICROSERVICE.md](file:///home/pranav/del/grid/docs/0014_HONEST_DATASET_RESTORATION_AND_SELF_CONTAINED_MICROSERVICE.md) | **Dataset Re-generated (Fabricated User Columns Removed) & Self-Contained Docker-Ready ai_microservice** |
+| **`0015`** | [0015_STRICT_120S_WINDOW_FIX_AND_SELF_CONSISTENT_LABELS.md](file:///home/pranav/del/grid/docs/0015_STRICT_120S_WINDOW_FIX_AND_SELF_CONSISTENT_LABELS.md) | **Strict Post-Add 120s Window Fix (AUC 0.7047) & Self-Consistent Root-Cause Labels** |
 
 ---
 

@@ -34,16 +34,22 @@ def extract_truncated_sessions():
     first_add_df.rename(columns={'server_timestamp_epoch_ms': 'first_add_ts'}, inplace=True)
     first_add_df['cutoff_ts'] = first_add_df['first_add_ts'] + WINDOW_MS
     cutoff_map = first_add_df.set_index('session_id_hash')['cutoff_ts'].to_dict()
+    first_add_map = first_add_df.set_index('session_id_hash')['first_add_ts'].to_dict()
     print(f"Pass 1 done in {time.time()-t0:.1f}s — Mapped cutoff timestamps for {len(cutoff_map):,} sessions.")
 
-    # Pass 2: Browsing Events <= Cutoff
+    # Pass 2: Browsing Events Within [first_add_ts, first_add_ts + WINDOW_MS]
     t0 = time.time()
     aggregated_browsing = []
     for chunk in pd.read_csv(os.path.join(RAW_TRAIN, "browsing_train.csv"), chunksize=CHUNK_SIZE, usecols=['session_id_hash', 'product_action', 'product_sku_hash', 'server_timestamp_epoch_ms']):
         filtered = chunk[chunk['session_id_hash'].isin(target_sessions)].copy()
         if not filtered.empty:
             filtered['cutoff_ts'] = filtered['session_id_hash'].map(cutoff_map)
-            truncated = filtered[filtered['server_timestamp_epoch_ms'] <= filtered['cutoff_ts']]
+            filtered['first_add_ts'] = filtered['session_id_hash'].map(first_add_map)
+            # Strictly post-add window: first_add_ts <= t <= first_add_ts + 120000
+            truncated = filtered[
+                (filtered['server_timestamp_epoch_ms'] >= filtered['first_add_ts']) &
+                (filtered['server_timestamp_epoch_ms'] <= filtered['cutoff_ts'])
+            ]
             if not truncated.empty:
                 aggregated_browsing.append(truncated)
     all_truncated_browsing = pd.concat(aggregated_browsing, ignore_index=True)
@@ -52,14 +58,18 @@ def extract_truncated_sessions():
     # EXCLUDE PURCHASE ACTIONS TO PREVENT POST-PURCHASE SIGNAL LEAKAGE
     all_truncated_browsing = all_truncated_browsing[all_truncated_browsing['product_action'] != 'purchase']
 
-    # Pass 3: Search Events <= Cutoff
+    # Pass 3: Search Events Within [first_add_ts, first_add_ts + WINDOW_MS]
     t0 = time.time()
     aggregated_search = []
     for chunk in pd.read_csv(os.path.join(RAW_TRAIN, "search_train.csv"), chunksize=500_000, usecols=['session_id_hash', 'clicked_skus_hash', 'server_timestamp_epoch_ms']):
         filtered = chunk[chunk['session_id_hash'].isin(target_sessions)].copy()
         if not filtered.empty:
             filtered['cutoff_ts'] = filtered['session_id_hash'].map(cutoff_map)
-            truncated_search = filtered[filtered['server_timestamp_epoch_ms'] <= filtered['cutoff_ts']]
+            filtered['first_add_ts'] = filtered['session_id_hash'].map(first_add_map)
+            truncated_search = filtered[
+                (filtered['server_timestamp_epoch_ms'] >= filtered['first_add_ts']) &
+                (filtered['server_timestamp_epoch_ms'] <= filtered['cutoff_ts'])
+            ]
             if not truncated_search.empty:
                 aggregated_search.append(truncated_search)
 
