@@ -11,7 +11,10 @@ if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 from agents.pipeline import MultiAgentPipeline
 
-LOGS_DIR = os.path.join("data", "processed")
+# Shared feedback log location: anchored to the repository data/processed/
+# (identical resolution to agents/pipeline.py so /api/feedback always finds it)
+PROJECT_ROOT = os.path.abspath(os.path.join(BASE_DIR, ".."))
+LOGS_DIR = os.getenv("LOGS_DIR", os.path.join(PROJECT_ROOT, "data", "processed"))
 FEEDBACK_LOG_CSV = os.path.join(LOGS_DIR, "feedback_logs.csv")
 os.makedirs(LOGS_DIR, exist_ok=True)
 

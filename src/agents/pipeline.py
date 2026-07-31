@@ -11,9 +11,13 @@ import joblib
 LOCAL_GEMINI_URL = os.getenv("LOCAL_GEMINI_URL", "http://127.0.0.1:8081/v1beta/models/gemini-3.6-flash:generateContent")
 DEFAULT_MODEL = "gemini-3.6-flash"
 
-# Paths
-SAVED_MODELS_DIR = os.path.join("src", "models", "saved_models")
-LOGS_DIR = os.path.join("data", "processed")
+# Paths (robust to both local-dev layout and Docker /app layout)
+BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+LOCAL_MODELS_DIR = os.path.join(BASE_DIR, "models", "saved_models")
+ROOT_MODELS_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "src", "models", "saved_models"))
+SAVED_MODELS_DIR = LOCAL_MODELS_DIR if os.path.exists(LOCAL_MODELS_DIR) else ROOT_MODELS_DIR
+
+LOGS_DIR = os.getenv("LOGS_DIR", os.path.join(BASE_DIR, "..", "data", "processed"))
 FEEDBACK_LOG_CSV = os.path.join(LOGS_DIR, "feedback_logs.csv")
 os.makedirs(LOGS_DIR, exist_ok=True)
 
