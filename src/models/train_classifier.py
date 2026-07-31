@@ -29,25 +29,13 @@ def train_and_evaluate_advanced():
         'remove_from_cart_count', 'unique_skus_viewed', 'search_count',
         'search_click_count', 'avg_price_bucket', 'max_price_bucket'
     ]
-    df[base_features] = df[base_features].fillna(0)
 
-    # ─── ADVANCED FEATURE ENGINEERING ───
-    df['price_range'] = df['max_price_bucket'] - df['avg_price_bucket']
-    df['actions_per_sec'] = df['total_product_actions'] / (df['session_duration_sec'] + 1.0)
-    df['detail_per_sku'] = df['detail_views'] / (df['unique_skus_viewed'] + 1.0)
-    df['search_ctr'] = df['search_click_count'] / (df['search_count'] + 1.0)
-    df['has_removal'] = (df['remove_from_cart_count'] > 0).astype(int)
-    df['duration_per_action'] = df['session_duration_sec'] / (df['total_product_actions'] + 1.0)
-    df['remove_ratio'] = df['remove_from_cart_count'] / (df['total_product_actions'] + 1.0)
-    df['detail_ratio'] = df['detail_views'] / (df['total_product_actions'] + 1.0)
-    df['search_ratio'] = df['search_count'] / (df['total_product_actions'] + 1.0)
-    df['is_high_price'] = (df['max_price_bucket'] >= 8.0).astype(int)
-    df['is_low_price'] = (df['max_price_bucket'] <= 4.0).astype(int)
-    df['multi_sku'] = (df['unique_skus_viewed'] >= 4).astype(int)
+    # ─── ADVANCED FEATURE ENGINEERING VIA SHARED MODULE ───
+    from features.feature_builder import compute_features_vectorized, FEATURE_NAMES
+    df_engineered = compute_features_vectorized(df)
+    df[FEATURE_NAMES] = df_engineered[FEATURE_NAMES]
 
-    all_engineered_features = base_features + [
-        'price_range', 'actions_per_sec', 'detail_per_sku', 'search_ctr',
-        'has_removal', 'duration_per_action', 'remove_ratio', 'detail_ratio',
+    all_engineered_features = FEATURE_NAMES
         'search_ratio', 'is_high_price', 'is_low_price', 'multi_sku'
     ]
 
