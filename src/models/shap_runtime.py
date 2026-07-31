@@ -6,6 +6,12 @@ Lightweight per-session SHAP attribution used by MultiAgentPipeline when
 SHAP_GROUNDING=1. Importing this module does NOT pull in matplotlib, so
 the Docker image stays lean.
 
+Self-contained: model + background paths resolve relative to this file
+(LOCAL_MODELS_DIR first, repo src/models/saved_models fallback). The
+TreeExplainer background is a small shipped sample (shap_background.csv,
+100 rows) instead of the full 56MB training CSV, so it works inside a
+container with no external data.
+
 Usage in pipeline._reasoning_agent():
     if os.environ.get("SHAP_GROUNDING") == "1":
         from models.shap_runtime import top_shap_drivers
@@ -19,7 +25,10 @@ import numpy as np
 import pandas as pd
 import joblib
 
-SAVED_MODELS_DIR = os.path.join("src", "models", "saved_models")
+BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+LOCAL_MODELS_DIR = os.path.join(BASE_DIR, "models", "saved_models")
+ROOT_MODELS_DIR = os.path.abspath(os.path.join(BASE_DIR, "src", "models", "saved_models"))
+SAVED_MODELS_DIR = LOCAL_MODELS_DIR if os.path.exists(LOCAL_MODELS_DIR) else ROOT_MODELS_DIR
 
 _model_a = None
 _feature_names = None
@@ -36,10 +45,19 @@ def _ensure_loaded():
 
     _model_a = joblib.load(os.path.join(SAVED_MODELS_DIR, "model_a_abandonment.joblib"))
     _feature_names = joblib.load(os.path.join(SAVED_MODELS_DIR, "feature_names.joblib"))
-    df = pd.read_csv(os.path.join("data", "processed", "realtime_cart_sessions_120s.csv"))
-    X = compute_features_vectorized(df)[_feature_names]
-    rng = np.random.RandomState(0)
-    _X_background = X.iloc[rng.choice(len(X), size=100, replace=False)]
+
+    bg_csv = os.path.join(SAVED_MODELS_DIR, "shap_background.csv")
+    if os.path.exists(bg_csv):
+        df = pd.read_csv(bg_csv)
+        X_bg = compute_features_vectorized(df)[_feature_names]
+    else:
+        train_csv = os.path.join("data", "processed", "realtime_cart_sessions_120s.csv")
+        df = pd.read_csv(train_csv)
+        X = compute_features_vectorized(df)[_feature_names]
+        rng = np.random.RandomState(0)
+        X_bg = X.iloc[rng.choice(len(X), size=100, replace=False)]
+
+    _X_background = X_bg
     _explainer = shap.TreeExplainer(_model_a, _X_background,
                                     feature_perturbation="interventional")
 

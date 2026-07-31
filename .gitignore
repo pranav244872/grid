@@ -22,6 +22,9 @@ data/processed/*
 *.joblib
 *.onnx
 
+# SHAP background sample is tiny and required for containerized SHAP grounding
+!**/saved_models/shap_background.csv
+
 # Environment & Credentials
 .env
 .env.local
