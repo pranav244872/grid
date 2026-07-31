@@ -70,7 +70,11 @@ class MultiAgentPipeline:
     def _check_gemini_server(self) -> bool:
         """Verifies if local gemini_web_server is up and responding."""
         try:
-            health_url = "http://127.0.0.1:8081/"
+            # Derive base URL from gemini_url so it works in local dev
+            # (127.0.0.1) AND inside Docker (host.docker.internal).
+            from urllib.parse import urlsplit
+            base = urlsplit(self.gemini_url)
+            health_url = f"{base.scheme}://{base.netloc}/"
             res = requests.get(health_url, timeout=2.0)
             if res.status_code == 200:
                 print(f"Connected to local Gemini Web Server at {self.gemini_url}")
