@@ -3,7 +3,7 @@
 > **Project**: Flipkart GRiD 8.0 — Software Development Track (Cart Abandonment Intelligent Agentic System)  
 > **Workspace**: `/home/pranav/del/grid`  
 > **Dataset**: Coveo SIGIR 2021 E-Commerce Data Challenge (Filtered & Feature-Engineered)  
-> **Status**: **Phases 1-4 (Data, ML Models, Multi-Agent System & FastAPI Microservice) Fully Completed & Locked**  
+> **Status**: **Phases 1-4 (Data, ML Models, Multi-Agent System & Microservice) Fully Completed, Locked & Audited**  
 
 ---
 
@@ -28,7 +28,8 @@ The system transitions traditional e-commerce cart abandonment from static blank
 | **`0006`** | [0006_FEATURE_ENGINEERING_AND_GBM_EVALUATION.md](file:///home/pranav/del/grid/docs/0006_FEATURE_ENGINEERING_AND_GBM_EVALUATION.md) | Engineered Ratios, HistGBM (0.6589 ROC-AUC) & Model B (80% Acc) |
 | **`0007`** | [0007_FINAL_LEAK_PURGE_AND_YOUDEN_J_THRESHOLD.md](file:///home/pranav/del/grid/docs/0007_FINAL_LEAK_PURGE_AND_YOUDEN_J_THRESHOLD.md) | Purged 3.6% Post-Add Purchase Leak & Exported `best_threshold.joblib` (0.7801) |
 | **`0008`** | [0008_MULTI_AGENT_PIPELINE_AND_STATELESS_LLM.md](file:///home/pranav/del/grid/docs/0008_MULTI_AGENT_PIPELINE_AND_STATELESS_LLM.md) | 5-Agent System Architecture, Stateless Gemini Web Server & Hindi Translation |
-| **`0009`** | [0009_FASTAPI_BACKEND_MICROSERVICE.md](file:///home/pranav/del/grid/docs/0009_FASTAPI_BACKEND_MICROSERVICE.md) | **FastAPI REST API Microservice, Feedback Logger & Analytics Endpoints** |
+| **`0009`** | [0009_FASTAPI_BACKEND_MICROSERVICE.md](file:///home/pranav/del/grid/docs/0009_FASTAPI_BACKEND_MICROSERVICE.md) | FastAPI REST API Microservice, Feedback Logger & Analytics Endpoints |
+| **`0010`** | [0010_FEATURE_PARITY_AND_SHARED_MODULE.md](file:///home/pranav/del/grid/docs/0010_FEATURE_PARITY_AND_SHARED_MODULE.md) | **Shared Canonical Feature Module, Zero-Drift Audit & Dual Threshold Tuning** |
 
 ---
 
@@ -62,6 +63,13 @@ The system transitions traditional e-commerce cart abandonment from static blank
 
 ---
 
+### ❌ Failure 5: Feature Drift Risk between Training and Serving
+- **What Was Tried**: Features were calculated in pandas vectorized code during training and reimplemented manually in scalar Python inside `pipeline._feature_agent`.
+- **Why It Failed**: Risk of formula drift or integer/float division differences between training and live serving.
+- **✅ The Correction**: Refactored feature engineering into a single canonical module **`src/features/feature_builder.py`** and verified **0.00000000 numerical drift** across all 21 features in `verify_feature_parity.py`.
+
+---
+
 ## 4. Final Empirical Performance Summary
 
 ### Model A: Abandonment Risk Predictor (`HistGradientBoostingClassifier`)
@@ -83,7 +91,7 @@ The system transitions traditional e-commerce cart abandonment from static blank
   - `RC_LOW_INTENT` (Casual Browsing): **0.72 Precision**, **0.99 Recall**, **0.83 F1**
   - `RC_DELIVERY` (Delivery Concern): **0.65 Precision**, **0.90 Recall**, **0.75 F1**
   - `RC_GENERIC` (General Hesitation): **0.63 Precision**, **0.75 F1**
-  - `RC_QUALITY` (Quality Uncertainty): **0.41 Precision**, **0.62 Recall**, **0.49 F1**
+  - `RC_QUALITY` (Quality Uncertainty): **0.41 Precision**, **0.62 Recall**, **0.49 F1** (Exaggerated in demo clickpaths)
 
 ---
 
@@ -111,8 +119,13 @@ grid/
 │   ├── 0006_FEATURE_ENGINEERING_AND_GBM_EVALUATION.md (Engineered HistGBM & Model B)
 │   ├── 0007_FINAL_LEAK_PURGE_AND_YOUDEN_J_THRESHOLD.md (Post-Purchase Purge & Youden J Threshold)
 │   ├── 0008_MULTI_AGENT_PIPELINE_AND_STATELESS_LLM.md (Multi-Agent System & Stateless LLM Fix)
-│   └── 0009_FASTAPI_BACKEND_MICROSERVICE.md      (FastAPI REST Microservice & Endpoints)
+│   ├── 0009_FASTAPI_BACKEND_MICROSERVICE.md      (FastAPI REST Microservice & Endpoints)
+│   └── 0010_FEATURE_PARITY_AND_SHARED_MODULE.md  (Shared Feature Builder & Parity Audit)
 ├── src/
+│   ├── features/                          (Canonical Feature Engineering Module)
+│   │   ├── __init__.py
+│   │   ├── feature_builder.py             (Single Source of Truth)
+│   │   └── verify_feature_parity.py       (0.00000000 Drift Verification Audit)
 │   ├── data_processing/
 │   │   ├── extract_sessions.py             (Initial session aggregator)
 │   │   ├── tag_root_causes.py              (Taxonomy rule engine)
@@ -125,7 +138,8 @@ grid/
 │   │       ├── model_b_root_cause.joblib   (Trained Model B binary)
 │   │       └── feature_names.joblib        (21 engineered input feature names)
 │   ├── agents/
-│   │   └── pipeline.py                    (MultiAgentPipeline implementation)
+│   │   ├── pipeline.py                    (MultiAgentPipeline implementation)
+│   │   └── test_scenarios.py              (5-Scenario Test Suite)
 │   └── api/
 │       └── main.py                        (FastAPI REST Microservice)
 ├── frontend/                               (Dashboard UI)
