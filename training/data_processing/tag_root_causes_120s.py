@@ -29,6 +29,15 @@ def assign_root_cause(row):
     max_price = row['max_price_bucket'] if pd.notna(row['max_price_bucket']) else 7.0
     search_count = row['search_count']
     total_actions = row.get('total_product_actions', 0)
+    same_category_ratio = row['same_category_ratio']
+
+    # ─── CALIBRATION NOTE (120s post-add window, abandoned-session percentiles) ───
+    # Thresholds below were recalibrated against THIS windowed dataset, NOT the old
+    # full-session data (whose median duration was ~594s vs 49.7s here):
+    #   - quick-exit   : duration <= 7.5s  (p25) or (actions <= 1 within 30s)  -> LOW_INTENT
+    #   - scrutiny     : detail >= 2 (p75+), duration >= 45s (~p50)            -> QUALITY
+    #   - comparison   : unique_skus >= 4 (p95) or search >= 1                 -> COMPARISON
+    #   - engagement   : duration > 30s = beyond the quick-exit band           -> DELIVERY
 
     # Priority 1: Explicit cart removal (strongest price friction signal)
     if removes >= 1:
@@ -39,20 +48,22 @@ def assign_root_cause(row):
     if detail_views >= 2 and unique_skus <= 3 and duration >= 45 and search_count == 0:
         return "RC_QUALITY", "Product Quality Uncertainty", "Summarized customer reviews & rating breakdown"
 
-    # Priority 3: Active Comparison Shopping (searched or viewed >=4 distinct SKUs)
-    if search_count >= 1 or unique_skus >= 4:
+    # Priority 3: Active Comparison Shopping — explicit search, >=4 distinct SKUs,
+    # or >=3 SKUs concentrated in few known categories (same_category_ratio high)
+    if search_count >= 1 or unique_skus >= 4 or (same_category_ratio >= 0.6 and unique_skus >= 3):
         return "RC_COMPARISON", "Comparison Shopping", "Product comparison widget & key feature highlight"
 
     # Priority 4: Premium Price Barrier (max price tier >= 8.0)
     if max_price >= 8.0:
         return "RC_PRICE", "Price Sensitivity", "Price-drop notification & EMI suggestion"
 
-    # Priority 5: Delivery/Shipping Concern (low price tier, shallow detail, lingered)
+    # Priority 5: Delivery/Shipping Concern (low price tier, shallow detail, lingered
+    # beyond the quick-exit band)
     if max_price <= 6.0 and detail_views <= 2 and duration > 30:
         return "RC_DELIVERY", "Delivery/Timing Concern", "Delivery reassurance message & fast shipping guarantee"
 
-    # Priority 6: Low Intent / Quick Exit (short post-add stay or minimal engagement)
-    if duration <= 30 or total_actions <= 1:
+    # Priority 6: Low Intent / Quick Exit (quick exit <= p25, or <=1 action within 30s)
+    if duration <= 7.5 or (total_actions <= 1 and duration <= 30):
         return "RC_LOW_INTENT", "Low Intent / Casual Browsing", "Wishlist reminder (non-intrusive nudge)"
 
     # Priority 7: General / Ambiguous Hesitation

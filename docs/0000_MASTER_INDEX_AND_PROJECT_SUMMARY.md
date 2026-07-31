@@ -3,7 +3,7 @@
 > **Project**: Flipkart GRiD 8.0 — Software Development Track (Cart Abandonment Intelligent Agentic System)  
 > **Workspace**: `/home/pranav/del/grid`  
 > **Dataset**: Coveo SIGIR 2021 E-Commerce Data Challenge (Filtered & Feature-Engineered)  
-> **Status**: **AI Microservice Containerized in Docker (`cartflip-ai-microservice:latest` Port 8000), Stage 1 Database & Model Testing Completed**  
+> **Status**: **AI Microservice Containerized in Docker (`cartflip-ai-microservice:latest` Port 8000), Feature-Enriched 24-Feature Set, Recalibrated Taxonomy, Stage 1 Database & Model Testing Completed**  
 
 ---
 
@@ -35,6 +35,7 @@ The system transitions traditional e-commerce cart abandonment from static blank
 | **`0013`** | [0013_HONEST_BASELINE_AND_SHAP_EXPLAINABILITY.md](file:///home/pranav/del/grid/docs/0013_HONEST_BASELINE_AND_SHAP_EXPLAINABILITY.md) | **Honest 21-Feature Baseline Restored (0.6589 AUC) & Additive SHAP Explainability Layer** |
 | **`0014`** | [0014_HONEST_DATASET_RESTORATION_AND_SELF_CONTAINED_MICROSERVICE.md](file:///home/pranav/del/grid/docs/0014_HONEST_DATASET_RESTORATION_AND_SELF_CONTAINED_MICROSERVICE.md) | **Dataset Re-generated (Fabricated User Columns Removed) & Self-Contained Docker-Ready ai_microservice** |
 | **`0015`** | [0015_STRICT_120S_WINDOW_FIX_AND_SELF_CONSISTENT_LABELS.md](file:///home/pranav/del/grid/docs/0015_STRICT_120S_WINDOW_FIX_AND_SELF_CONSISTENT_LABELS.md) | **Strict Post-Add 120s Window Fix (AUC 0.7047) & Self-Consistent Root-Cause Labels** |
+| **`0016`** | [0016_FEATURE_ENRICHMENT_TAXONOMY_CALIBRATION_AND_REPO_RESTRUCTURE.md](file:///home/pranav/del/grid/docs/0016_FEATURE_ENRICHMENT_TAXONOMY_CALIBRATION_AND_REPO_RESTRUCTURE.md) | **Category/Search Features (24-Feature Set), Taxonomy Recalibration to Window Percentiles, Training/Serving Repo Split** |
 
 ---
 
@@ -71,32 +72,25 @@ The system transitions traditional e-commerce cart abandonment from static blank
 ### ❌ Failure 5: Feature Drift Risk between Training and Serving
 - **What Was Tried**: Features were calculated in pandas vectorized code during training and reimplemented manually in scalar Python inside `pipeline._feature_agent`.
 - **Why It Failed**: Risk of formula drift or integer/float division differences between training and live serving.
-- **✅ The Correction**: Refactored feature engineering into a single canonical module **`src/features/feature_builder.py`** and verified **0.00000000 numerical drift** across all 21 features in `verify_feature_parity.py`.
+- **✅ The Correction**: Refactored feature engineering into a single canonical module **`ai_microservice/features/feature_builder.py`** (imported by training scripts via `PYTHONPATH=ai_microservice`) and verified **0.00000000 numerical drift** across all 24 features in `training/features/verify_feature_parity.py`.
 
 ---
 
 ## 4. Final Empirical Performance Summary
 
 ### Model A: Abandonment Risk Predictor (`HistGradientBoostingClassifier`)
-- **Dataset**: `realtime_cart_sessions_120s.csv` (214,684 windowed sessions, Purchases Excluded)
-- **Headline ROC-AUC**: **`0.6589`** (100% Leak-Free Pre-Checkout Clickstream Ceiling)
-- **Optimal Decision Cutoff (Youden's J)**: **`0.7801`** (Exported to `best_threshold.joblib`)
-- **Balanced Accuracy**: **`61.75%`** (vs 50.0% Random Baseline)
-- **Organic Converted Specificity**: **`62.67%`** (5,783 out of 9,228 organic buyers kept without unnecessary discounts)
-- **High-Risk Abandoned Sensitivity**: **`60.83%`** (20,504 out of 33,709 risk carts caught for intervention)
+- **Dataset**: `realtime_cart_sessions_120s.csv` (214,684 strict post-add 120s-windowed sessions, Purchases Excluded)
+- **Headline ROC-AUC**: **`0.7056`** (100% Leak-Free Pre-Checkout Clickstream Ceiling)
+- **Optimal Decision Cutoff (Youden's J)**: **`0.7889`** (Exported to `best_threshold.joblib`)
+- **Balanced Accuracy**: **`65.4%`** (vs 50.0% Random Baseline)
+- **Organic Converted Specificity**: **`71.75%`** (6,621 out of 9,228 organic buyers kept without unnecessary discounts)
+- **High-Risk Abandoned Sensitivity**: **`59.07%`** (19,912 out of 33,709 risk carts caught for intervention)
 
 ---
 
 ### Model B: Multi-Class Root Cause Classifier (`RandomForestClassifier`)
-- **Accuracy**: **`80.0%`**
-- **Weighted F1-Score**: **`0.80`**
-- **Per-Class Breakdown**:
-  - `RC_PRICE` (Price Sensitivity): **0.91 Precision**, **0.83 F1**
-  - `RC_COMPARISON` (Comparison Shopping): **0.86 Precision**, **0.83 F1**
-  - `RC_LOW_INTENT` (Casual Browsing): **0.72 Precision**, **0.99 Recall**, **0.83 F1**
-  - `RC_DELIVERY` (Delivery Concern): **0.65 Precision**, **0.90 Recall**, **0.75 F1**
-  - `RC_GENERIC` (General Hesitation): **0.63 Precision**, **0.75 F1**
-  - `RC_QUALITY` (Quality Uncertainty): **0.41 Precision**, **0.62 Recall**, **0.49 F1**
+- **Held-Out Accuracy / Macro-F1**: **`1.00`** (deterministic weak-supervision labels; honest stratified 80/20 split; 0.60-confidence guardrail retained at inference)
+- **Root-Cause Distribution (168,546 abandoned, recalibrated 120s-window taxonomy)**: `RC_PRICE` 43.4% · `RC_LOW_INTENT` 17.6% · `RC_DELIVERY` 12.7% · `RC_COMPARISON` 10.2% · `RC_QUALITY` 9.4% · `RC_GENERIC` 6.8%
 
 ---
 
@@ -104,51 +98,41 @@ The system transitions traditional e-commerce cart abandonment from static blank
 
 ```
 grid/
-├── ai_microservice/                 (AI + ML Decision Engine Service — Port 8000 Container)
+├── ai_microservice/                 (AI SERVING ONLY — Docker build context, Port 8000)
 │   ├── Dockerfile                   (Python 3.11-slim Container Image Specification)
-│   ├── requirements.txt             (FastAPI, scikit-learn, joblib, pandas, requests)
+│   ├── requirements.txt             (FastAPI, scikit-learn, joblib, pandas, shap, requests)
 │   ├── main.py                      (FastAPI REST Endpoints)
-│   ├── features/                    (Canonical Feature Builder)
-│   │   ├── __init__.py
-│   │   └── feature_builder.py
-│   ├── agents/                      (Multi-Agent Pipeline & Scenario Tests)
-│   │   ├── __init__.py
-│   │   ├── pipeline.py
-│   │   └── test_catalog_scenarios.py
-│   └── models/                      (Trained ML Binaries)
+│   ├── features/                    (CANONICAL Feature Builder — single source of truth)
+│   │   └── feature_builder.py       (24-feature parity pair: vectorized + scalar)
+│   ├── agents/                      (Multi-Agent Inference Pipeline)
+│   │   └── pipeline.py
+│   └── models/                      (Trained ML Binaries + SHAP runtime grounding)
+│       ├── shap_runtime.py          (container-safe per-session SHAP)
 │       └── saved_models/
 │           ├── model_a_abandonment.joblib
 │           ├── model_b_root_cause.joblib
-│           ├── best_threshold.joblib
-│           └── feature_names.joblib
-├── store_backend/                   (E-Commerce Store Backend Service — Port 5000)
-├── frontend/                        (CartFlip React + Vite SPA — Port 5173)
+│           ├── best_threshold.joblib   (0.7889)
+│           ├── feature_names.joblib    (24 features)
+│           ├── shap_background.csv     (100-row TreeExplainer background)
+│           └── shap_outputs/           (global SHAP plots + top_features.json)
+├── training/                       (DEV ONLY — data generation, preprocessing, training; never in image)
+│   ├── data_processing/
+│   │   ├── extract_truncated_sessions_120s.py  (strict 120s window extraction)
+│   │   ├── tag_root_causes_120s.py             (self-consistent, percentile-calibrated labels)
+│   │   └── generate_catalog_sqlite.py          (Stage-1 catalog DB seeding)
+│   ├── features/
+│   │   └── verify_feature_parity.py            (24-feature zero-drift audit)
+│   ├── models/
+│   │   ├── train_classifier.py                 (Model A + Model B + threshold + validation)
+│   │   └── shap_explain.py                     (global SHAP plots)
+│   └── agents/                      (dev scenario smoke tests)
 ├── data/
 │   ├── raw/
-│   │   └── train/
-│   │       ├── browsing_train.csv          (6.37 GB raw clickstream archive)
-│   │       ├── search_train.csv            (1.72 GB search logs archive)
-│   │       └── sku_to_content.csv          (74.1 MB catalog metadata archive)
-│   ├── processed/
-│   │   ├── realtime_cart_sessions_120s.csv (36.0 MB — 120s windowed ML dataset)
-│   │   ├── sessions_with_root_causes.csv   (34.4 MB — Full-session weak labels)
-│   │   └── feedback_logs.csv               (Continuous feedback CSV log)
-│   └── catalog.db                          (SQLite DB — 102 SKUs across 10 categories, users, orders)
-├── docs/
-│   ├── 0000_MASTER_INDEX_AND_PROJECT_SUMMARY.md  (This master document)
-│   ├── 0001_TAXONOMY_POLICY_TABLE.md             (Taxonomy & Inter-Agent Contracts)
-│   ├── 0002_DATASET_SPECIFICATION.md             (Raw & Processed Data Schemas)
-│   ├── 0003_TRUNCATED_FEATURE_EXTRACTION.md      (Anti-Leakage Feature Extraction Spec)
-│   ├── 0004_MODEL_EVALUATION_REPORT.md           (Initial Evaluation & PR Curve Sweep)
-│   ├── 0005_MODEL_REFACTORING_AND_CORRECTIONS.md (Detailed Leakage & Sanity Corrections)
-│   ├── 0006_FEATURE_ENGINEERING_AND_GBM_EVALUATION.md (Engineered HistGBM & Model B)
-│   ├── 0007_FINAL_LEAK_PURGE_AND_YOUDEN_J_THRESHOLD.md (Post-Purchase Purge & Youden J Threshold)
-│   ├── 0008_MULTI_AGENT_PIPELINE_AND_STATELESS_LLM.md (Multi-Agent System & Stateless LLM Fix)
-│   ├── 0009_FASTAPI_BACKEND_MICROSERVICE.md      (FastAPI REST Microservice & Endpoints)
-│   ├── 0010_FEATURE_PARITY_AND_SHARED_MODULE.md  (Shared Feature Builder & Parity Audit)
-│   ├── 0011_STAGE1_SQLITE_CATALOG_AND_EMPIRICAL_TESTING.md (SQLite Catalog & Scenario Suite)
-│   └── 0012_AI_MICROSERVICE_DOCKERIZATION.md     (AI Microservice Docker Containerization)
-├── docker-compose.yml              (Multi-Container Orchestration Specification)
-├── requirements.txt                (Project Python dependencies)
-└── README.md                       (Main project overview)
+│   │   └── train/                   (browsing_train.csv, search_train.csv, sku_to_content.csv)
+│   ├── processed/                   (realtime_cart_sessions_120s.csv, feedback_logs.csv)
+│   └── catalog.db                   (SQLite DB — 102 SKUs, users, orders)
+├── docs/                            (0016 documents & this master index)
+├── notebooks/analyze_raw_data.py
+├── docker-compose.yml               (Container Orchestration — SHAP_GROUNDING=1, LLM enabled)
+└── requirements.txt                 (dev Python dependencies)
 ```

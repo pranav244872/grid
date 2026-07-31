@@ -269,11 +269,14 @@ if __name__ == "__main__":
     
     sample_session = {
         "session_id_hash": "test_session_demo",
-        "session_duration_sec": 140,
+        "session_duration_sec": 90,
         "total_product_actions": 5,
         "detail_views": 3,
         "remove_from_cart_count": 1,
         "unique_skus_viewed": 2,
+        "unique_categories_viewed": 1,
+        "same_category_ratio": 0.5,
+        "search_result_ctr": 0.0,
         "search_count": 1,
         "search_click_count": 1,
         "avg_price_bucket": 8.0,

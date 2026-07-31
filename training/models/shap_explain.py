@@ -6,13 +6,15 @@ Loads the trained artifacts and computes Shapley value attributions:
 
   Global  - mean |SHAP| bar chart + beeswarm summary plot for Model A
             (the headline risk model), saved as PNGs under
-            src/models/shap_outputs/
+            ai_microservice/models/saved_models/shap_outputs/
   Local   - top-N feature drivers for a single live session, returned
             as JSON for Gemini grounding (e.g. "remove_ratio (+0.12)")
 
 Usage:
-  python src/models/shap_explain.py            # global analysis + plots
-  python src/models/shap_explain.py --session '{"session_duration_sec": 195, ...}'
+  PYTHONPATH=ai_microservice python training/models/shap_explain.py
+                                              # global analysis + plots
+  PYTHONPATH=ai_microservice python training/models/shap_explain.py \
+    --session '{"session_duration_sec": 90, ...}'
                                               # local explanation for one session
 """
 
@@ -30,7 +32,8 @@ import shap
 
 PROCESSED_DIR = os.path.join("data", "processed")
 INPUT_CSV = os.path.join(PROCESSED_DIR, "realtime_cart_sessions_120s.csv")
-SAVED_MODELS_DIR = os.path.join("src", "models", "saved_models")
+SAVED_MODELS_DIR = os.path.abspath(os.path.join(
+    os.path.dirname(__file__), "..", "..", "ai_microservice", "models", "saved_models"))
 SHAP_OUTPUT_DIR = os.path.join(SAVED_MODELS_DIR, "shap_outputs")
 os.makedirs(SHAP_OUTPUT_DIR, exist_ok=True)
 

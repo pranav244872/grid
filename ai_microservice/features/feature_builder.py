@@ -9,7 +9,8 @@ import numpy as np
 BASE_FEATURES = [
     'session_duration_sec', 'total_product_actions', 'detail_views',
     'remove_from_cart_count', 'unique_skus_viewed', 'search_count',
-    'search_click_count', 'avg_price_bucket', 'max_price_bucket'
+    'search_click_count', 'avg_price_bucket', 'max_price_bucket',
+    'unique_categories_viewed', 'same_category_ratio', 'search_result_ctr'
 ]
 
 FEATURE_NAMES = BASE_FEATURES + [
@@ -19,7 +20,7 @@ FEATURE_NAMES = BASE_FEATURES + [
 ]
 
 def compute_features_dict(raw_session: dict) -> dict:
-    """Computes all 21 engineered features for a single raw session dict."""
+    """Computes all 24 engineered features for a single raw session dict."""
     s_dur = float(raw_session.get('session_duration_sec', 0.0))
     t_act = float(raw_session.get('total_product_actions', 0.0))
     d_view = float(raw_session.get('detail_views', 0.0))
@@ -29,6 +30,9 @@ def compute_features_dict(raw_session: dict) -> dict:
     s_clk = float(raw_session.get('search_click_count', 0.0))
     a_price = float(raw_session.get('avg_price_bucket', 7.0))
     m_price = float(raw_session.get('max_price_bucket', 7.0))
+    u_cats = float(raw_session.get('unique_categories_viewed', 0.0))
+    s_ratio = float(raw_session.get('same_category_ratio', 0.5))
+    s_ctr_r = float(raw_session.get('search_result_ctr', 0.0))
 
     return {
         'session_duration_sec': s_dur,
@@ -40,6 +44,9 @@ def compute_features_dict(raw_session: dict) -> dict:
         'search_click_count': s_clk,
         'avg_price_bucket': a_price,
         'max_price_bucket': m_price,
+        'unique_categories_viewed': u_cats,
+        'same_category_ratio': s_ratio,
+        'search_result_ctr': s_ctr_r,
         'price_range': m_price - a_price,
         'actions_per_sec': t_act / (s_dur + 1.0),
         'detail_per_sku': d_view / (u_skus + 1.0),
@@ -55,7 +62,7 @@ def compute_features_dict(raw_session: dict) -> dict:
     }
 
 def compute_features_vectorized(df: pd.DataFrame) -> pd.DataFrame:
-    """Computes all 21 engineered features for a DataFrame of raw sessions."""
+    """Computes all 24 engineered features for a DataFrame of raw sessions."""
     df_out = df.copy()
     df_out[BASE_FEATURES] = df_out[BASE_FEATURES].fillna(0)
 

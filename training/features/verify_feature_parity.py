@@ -3,7 +3,8 @@ import sys
 import pandas as pd
 import numpy as np
 
-# Add src to sys.path
+# Add ai_microservice (canonical feature_builder) and this repo to sys.path
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "ai_microservice")))
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from features.feature_builder import compute_features_dict, compute_features_vectorized, FEATURE_NAMES
 
@@ -30,7 +31,10 @@ def run_feature_parity_check():
                 "search_count": i % 2,
                 "search_click_count": (i % 2),
                 "avg_price_bucket": 5.0 + (i % 5),
-                "max_price_bucket": 6.0 + (i % 5)
+                "max_price_bucket": 6.0 + (i % 5),
+                "unique_categories_viewed": (i % 2),
+                "same_category_ratio": 0.5,
+                "search_result_ctr": 0.25
             }
             for i in range(10)
         ])
@@ -63,9 +67,19 @@ def run_feature_parity_check():
 
     print("─" * 70)
     if mismatches == 0:
-        print(" SUCCESS: All 21 engineered features match exactly (0.00000000 drift).")
+        print(f" SUCCESS: All {len(FEATURE_NAMES)} engineered features match exactly (0.00000000 drift).")
     else:
         raise ValueError(f"Feature parity failed with {mismatches} mismatched features!")
+
+    # 4. Live base features are pass-through (extraction-computed, no serving-side
+    #    formula to duplicate): value must survive base -> model pipeline unchanged.
+    for col in ['unique_categories_viewed', 'same_category_ratio', 'search_result_ctr']:
+        same = np.allclose(df_vectorized[col].values.astype(float),
+                           df_raw[col].values.astype(float), atol=1e-12)
+        status = "[MATCH] pass-through preserved" if same else "[FAIL] value altered!"
+        print(f"  pass-through {col:<22}: {status}")
+        if not same:
+            raise ValueError(f"Pass-through base feature '{col}' was altered by the pipeline!")
 
 if __name__ == "__main__":
     run_feature_parity_check()

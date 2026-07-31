@@ -7,10 +7,9 @@ SHAP_GROUNDING=1. Importing this module does NOT pull in matplotlib, so
 the Docker image stays lean.
 
 Self-contained: model + background paths resolve relative to this file
-(LOCAL_MODELS_DIR first, repo src/models/saved_models fallback). The
-TreeExplainer background is a small shipped sample (shap_background.csv,
-100 rows) instead of the full 56MB training CSV, so it works inside a
-container with no external data.
+(ai_microservice/models/saved_models). The TreeExplainer background is a
+small shipped sample (shap_background.csv, 100 rows) instead of the full
+56MB training CSV, so it works inside a container with no external data.
 
 Usage in pipeline._reasoning_agent():
     if os.environ.get("SHAP_GROUNDING") == "1":
@@ -26,9 +25,7 @@ import pandas as pd
 import joblib
 
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-LOCAL_MODELS_DIR = os.path.join(BASE_DIR, "models", "saved_models")
-ROOT_MODELS_DIR = os.path.abspath(os.path.join(BASE_DIR, "src", "models", "saved_models"))
-SAVED_MODELS_DIR = LOCAL_MODELS_DIR if os.path.exists(LOCAL_MODELS_DIR) else ROOT_MODELS_DIR
+SAVED_MODELS_DIR = os.path.join(BASE_DIR, "models", "saved_models")
 
 _model_a = None
 _feature_names = None
