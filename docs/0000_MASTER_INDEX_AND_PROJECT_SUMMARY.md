@@ -33,6 +33,7 @@ The system transitions traditional e-commerce cart abandonment from static blank
 | **`0011`** | [0011_STAGE1_SQLITE_CATALOG_AND_EMPIRICAL_TESTING.md](file:///home/pranav/del/grid/docs/0011_STAGE1_SQLITE_CATALOG_AND_EMPIRICAL_TESTING.md) | Stage 1: SQLite Catalog Generation (102 SKUs) & Empirical Scenario Testing |
 | **`0012`** | [0012_AI_MICROSERVICE_DOCKERIZATION.md](file:///home/pranav/del/grid/docs/0012_AI_MICROSERVICE_DOCKERIZATION.md) | **AI Microservice Docker Containerization & Microservice Architecture Refactoring** |
 | **`0013`** | [0013_HONEST_BASELINE_AND_SHAP_EXPLAINABILITY.md](file:///home/pranav/del/grid/docs/0013_HONEST_BASELINE_AND_SHAP_EXPLAINABILITY.md) | **Honest 21-Feature Baseline Restored (0.6589 AUC) & Additive SHAP Explainability Layer** |
+| **`0014`** | [0014_HONEST_DATASET_RESTORATION_AND_SELF_CONTAINED_MICROSERVICE.md](file:///home/pranav/del/grid/docs/0014_HONEST_DATASET_RESTORATION_AND_SELF_CONTAINED_MICROSERVICE.md) | **Dataset Re-generated (Fabricated User Columns Removed) & Self-Contained Docker-Ready ai_microservice** |
 
 ---
 
