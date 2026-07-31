@@ -1,0 +1,19 @@
+version: '3.8'
+
+services:
+  ai_microservice:
+    build:
+      context: ./ai_microservice
+      dockerfile: Dockerfile
+    container_name: cartflip_ai_microservice
+    ports:
+      - "8000:8000"
+    environment:
+      - LOCAL_GEMINI_URL=http://host.docker.internal:8081/v1beta/models/gemini-3.6-flash:generateContent
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+networks:
+  default:
+    name: cartflip_network
