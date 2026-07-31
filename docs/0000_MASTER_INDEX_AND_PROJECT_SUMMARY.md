@@ -3,7 +3,7 @@
 > **Project**: Flipkart GRiD 8.0 — Software Development Track (Cart Abandonment Intelligent Agentic System)  
 > **Workspace**: `/home/pranav/del/grid`  
 > **Dataset**: Coveo SIGIR 2021 E-Commerce Data Challenge (Filtered & Feature-Engineered)  
-> **Status**: **Phases 1-4 (Data, ML Models, Multi-Agent System & Microservice) Fully Completed, Locked & Audited**  
+> **Status**: **Stage 1 (SQLite Catalog & Empirical Model Testing) Fully Completed, Locked & Audited**  
 
 ---
 
@@ -29,7 +29,8 @@ The system transitions traditional e-commerce cart abandonment from static blank
 | **`0007`** | [0007_FINAL_LEAK_PURGE_AND_YOUDEN_J_THRESHOLD.md](file:///home/pranav/del/grid/docs/0007_FINAL_LEAK_PURGE_AND_YOUDEN_J_THRESHOLD.md) | Purged 3.6% Post-Add Purchase Leak & Exported `best_threshold.joblib` (0.7801) |
 | **`0008`** | [0008_MULTI_AGENT_PIPELINE_AND_STATELESS_LLM.md](file:///home/pranav/del/grid/docs/0008_MULTI_AGENT_PIPELINE_AND_STATELESS_LLM.md) | 5-Agent System Architecture, Stateless Gemini Web Server & Hindi Translation |
 | **`0009`** | [0009_FASTAPI_BACKEND_MICROSERVICE.md](file:///home/pranav/del/grid/docs/0009_FASTAPI_BACKEND_MICROSERVICE.md) | FastAPI REST API Microservice, Feedback Logger & Analytics Endpoints |
-| **`0010`** | [0010_FEATURE_PARITY_AND_SHARED_MODULE.md](file:///home/pranav/del/grid/docs/0010_FEATURE_PARITY_AND_SHARED_MODULE.md) | **Shared Canonical Feature Module, Zero-Drift Audit & Dual Threshold Tuning** |
+| **`0010`** | [0010_FEATURE_PARITY_AND_SHARED_MODULE.md](file:///home/pranav/del/grid/docs/0010_FEATURE_PARITY_AND_SHARED_MODULE.md) | Shared Canonical Feature Module, Zero-Drift Audit & Dual Threshold Tuning |
+| **`0011`** | [0011_STAGE1_SQLITE_CATALOG_AND_EMPIRICAL_TESTING.md](file:///home/pranav/del/grid/docs/0011_STAGE1_SQLITE_CATALOG_AND_EMPIRICAL_TESTING.md) | **Stage 1: SQLite Catalog Generation (102 SKUs) & Empirical Scenario Testing** |
 
 ---
 
@@ -91,7 +92,7 @@ The system transitions traditional e-commerce cart abandonment from static blank
   - `RC_LOW_INTENT` (Casual Browsing): **0.72 Precision**, **0.99 Recall**, **0.83 F1**
   - `RC_DELIVERY` (Delivery Concern): **0.65 Precision**, **0.90 Recall**, **0.75 F1**
   - `RC_GENERIC` (General Hesitation): **0.63 Precision**, **0.75 F1**
-  - `RC_QUALITY` (Quality Uncertainty): **0.41 Precision**, **0.62 Recall**, **0.49 F1** (Exaggerated in demo clickpaths)
+  - `RC_QUALITY` (Quality Uncertainty): **0.41 Precision**, **0.62 Recall**, **0.49 F1**
 
 ---
 
@@ -105,10 +106,11 @@ grid/
 │   │       ├── browsing_train.csv          (6.37 GB raw clickstream archive)
 │   │       ├── search_train.csv            (1.72 GB search logs archive)
 │   │       └── sku_to_content.csv          (74.1 MB catalog metadata archive)
-│   └── processed/
-│       ├── realtime_cart_sessions_120s.csv (36.0 MB — 120s windowed ML dataset)
-│       ├── sessions_with_root_causes.csv   (34.4 MB — Full-session weak labels)
-│       └── feedback_logs.csv               (Continuous feedback CSV log)
+│   ├── processed/
+│   │   ├── realtime_cart_sessions_120s.csv (36.0 MB — 120s windowed ML dataset)
+│   │   ├── sessions_with_root_causes.csv   (34.4 MB — Full-session weak labels)
+│   │   └── feedback_logs.csv               (Continuous feedback CSV log)
+│   └── catalog.db                          (SQLite DB — 102 SKUs across 10 categories, users, orders)
 ├── docs/
 │   ├── 0000_MASTER_INDEX_AND_PROJECT_SUMMARY.md  (This master document)
 │   ├── 0001_TAXONOMY_POLICY_TABLE.md             (Taxonomy & Inter-Agent Contracts)
@@ -120,13 +122,15 @@ grid/
 │   ├── 0007_FINAL_LEAK_PURGE_AND_YOUDEN_J_THRESHOLD.md (Post-Purchase Purge & Youden J Threshold)
 │   ├── 0008_MULTI_AGENT_PIPELINE_AND_STATELESS_LLM.md (Multi-Agent System & Stateless LLM Fix)
 │   ├── 0009_FASTAPI_BACKEND_MICROSERVICE.md      (FastAPI REST Microservice & Endpoints)
-│   └── 0010_FEATURE_PARITY_AND_SHARED_MODULE.md  (Shared Feature Builder & Parity Audit)
+│   ├── 0010_FEATURE_PARITY_AND_SHARED_MODULE.md  (Shared Feature Builder & Parity Audit)
+│   └── 0011_STAGE1_SQLITE_CATALOG_AND_EMPIRICAL_TESTING.md (SQLite Catalog & Scenario Suite)
 ├── src/
 │   ├── features/                          (Canonical Feature Engineering Module)
 │   │   ├── __init__.py
 │   │   ├── feature_builder.py             (Single Source of Truth)
 │   │   └── verify_feature_parity.py       (0.00000000 Drift Verification Audit)
 │   ├── data_processing/
+│   │   ├── generate_catalog_sqlite.py      (Stage 1 SQLite Database Generator)
 │   │   ├── extract_sessions.py             (Initial session aggregator)
 │   │   ├── tag_root_causes.py              (Taxonomy rule engine)
 │   │   └── extract_truncated_sessions_120s.py (Purchases excluded)
@@ -139,10 +143,11 @@ grid/
 │   │       └── feature_names.joblib        (21 engineered input feature names)
 │   ├── agents/
 │   │   ├── pipeline.py                    (MultiAgentPipeline implementation)
-│   │   └── test_scenarios.py              (5-Scenario Test Suite)
+│   │   ├── test_scenarios.py              (5-Scenario Test Suite)
+│   │   └── test_catalog_scenarios.py      (Stage 1 Empirical Catalog Scenario Suite)
 │   └── api/
 │       └── main.py                        (FastAPI REST Microservice)
-├── frontend/                               (Dashboard UI)
+├── frontend/                               (CartFlip Dashboard UI)
 ├── requirements.txt                        (Project Python dependencies)
 └── README.md                               (Main project overview)
 ```
