@@ -32,6 +32,7 @@ The system transitions traditional e-commerce cart abandonment from static blank
 | **`0010`** | [0010_FEATURE_PARITY_AND_SHARED_MODULE.md](file:///home/pranav/del/grid/docs/0010_FEATURE_PARITY_AND_SHARED_MODULE.md) | Shared Canonical Feature Module, Zero-Drift Audit & Dual Threshold Tuning |
 | **`0011`** | [0011_STAGE1_SQLITE_CATALOG_AND_EMPIRICAL_TESTING.md](file:///home/pranav/del/grid/docs/0011_STAGE1_SQLITE_CATALOG_AND_EMPIRICAL_TESTING.md) | Stage 1: SQLite Catalog Generation (102 SKUs) & Empirical Scenario Testing |
 | **`0012`** | [0012_AI_MICROSERVICE_DOCKERIZATION.md](file:///home/pranav/del/grid/docs/0012_AI_MICROSERVICE_DOCKERIZATION.md) | **AI Microservice Docker Containerization & Microservice Architecture Refactoring** |
+| **`0013`** | [0013_HONEST_BASELINE_AND_SHAP_EXPLAINABILITY.md](file:///home/pranav/del/grid/docs/0013_HONEST_BASELINE_AND_SHAP_EXPLAINABILITY.md) | **Honest 21-Feature Baseline Restored (0.6589 AUC) & Additive SHAP Explainability Layer** |
 
 ---
 

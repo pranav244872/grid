@@ -36,8 +36,6 @@ def train_and_evaluate_advanced():
     df[FEATURE_NAMES] = df_engineered[FEATURE_NAMES]
 
     all_engineered_features = FEATURE_NAMES
-        'search_ratio', 'is_high_price', 'is_low_price', 'multi_sku'
-    ]
 
     joblib.dump(all_engineered_features, os.path.join(SAVED_MODELS_DIR, "feature_names.joblib"))
 
