@@ -86,7 +86,10 @@ export default function Interventions() {
                   onClick={() => nav(`/admin/session/${i.session_id}?from=%2Fadmin%2Finterventions`)}>
                 <td className="ad-td-time">{i.ts}</td>
                 <td className="mono ad-td-mute">{i.session_id.slice(0, 14)}…</td>
-                <td><span className="ad-chip ad-chip-violet">{i.root_cause_id}</span></td>
+                <td><span className="ad-chip ad-chip-violet">{i.root_cause_id}</span>{' '}
+                  <span className={`ad-chip${i.decision_source === "deterministic_override" ? "" : " ad-chip-violet"}`}>
+                    {i.decision_source === "deterministic_override" ? "override" : "model"}
+                  </span></td>
                 <td className="ad-td-strong">{i.headline || "—"}</td>
                 <td className="ad-td-mute">{i.llm_used ? "gemini" : "static"}</td>
                 <td><span className="ad-chip">{i.user_response || "pending"}</span></td>

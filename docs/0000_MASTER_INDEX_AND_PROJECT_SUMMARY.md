@@ -36,6 +36,8 @@ The system transitions traditional e-commerce cart abandonment from static blank
 | **`0014`** | [0014_HONEST_DATASET_RESTORATION_AND_SELF_CONTAINED_MICROSERVICE.md](file:///home/pranav/del/grid/docs/0014_HONEST_DATASET_RESTORATION_AND_SELF_CONTAINED_MICROSERVICE.md) | **Dataset Re-generated (Fabricated User Columns Removed) & Self-Contained Docker-Ready ai_microservice** |
 | **`0015`** | [0015_STRICT_120S_WINDOW_FIX_AND_SELF_CONSISTENT_LABELS.md](file:///home/pranav/del/grid/docs/0015_STRICT_120S_WINDOW_FIX_AND_SELF_CONSISTENT_LABELS.md) | **Strict Post-Add 120s Window Fix (AUC 0.7047) & Self-Consistent Root-Cause Labels** |
 | **`0016`** | [0016_FEATURE_ENRICHMENT_TAXONOMY_CALIBRATION_AND_REPO_RESTRUCTURE.md](file:///home/pranav/del/grid/docs/0016_FEATURE_ENRICHMENT_TAXONOMY_CALIBRATION_AND_REPO_RESTRUCTURE.md) | **Category/Search Features (24-Feature Set), Taxonomy Recalibration to Window Percentiles, Training/Serving Repo Split** |
+| **`0017`** | [0017_STOREFRONT_AND_ADMIN_DASHBOARD.md](file:///home/pranav/del/grid/docs/0017_STOREFRONT_AND_ADMIN_DASHBOARD.md) | **Storefront Container, Intervention Engine & Admin Dashboard** |
+| **`0018`** | [0018_DEMO_READINESS_RUNBOOK_AND_REPRODUCTION.md](file:///home/pranav/del/grid/docs/0018_DEMO_READINESS_RUNBOOK_AND_REPRODUCTION.md) | **Demo-Readiness Runbook: P4 retrain, 3 bug fixes, honest decision_source logging & step-by-step demo reproduction for every scenario** |
 
 ---
 

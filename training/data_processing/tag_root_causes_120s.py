@@ -42,19 +42,23 @@ def assign_root_cause(row):
     if search_count >= 1 or is_similar_skus:
         return "RC_COMPARISON", "Comparison Shopping", "Product comparison widget & key feature highlight"
 
-    # Priority 3: Product Quality Uncertainty (repeated detail views, dwell >= 15s)
+    # Priority 3: High-ticket item (bucket >= 8) -> price friction dominates
+    if max_price >= 8.0:
+        return "RC_PRICE", "Price Sensitivity", "Price-drop notification & EMI suggestion"
+
+    # Priority 4: Product Quality Uncertainty (repeated detail views, dwell >= 15s)
     if detail_views >= 2 and unique_skus <= 2 and duration >= 15 and search_count == 0:
         return "RC_QUALITY", "Product Quality Uncertainty", "Summarized customer reviews & rating breakdown"
 
-    # Priority 4: Delivery/Shipping Concern (low price tier, dwell > 20s)
+    # Priority 5: Delivery/Shipping Concern (low price tier, dwell > 20s)
     if max_price <= 5.0 and detail_views <= 2 and duration > 20:
         return "RC_DELIVERY", "Delivery/Timing Concern", "Delivery reassurance message & fast shipping guarantee"
 
-    # Priority 5: Low Intent / Quick Exit (quick exit <= p25, or <=1 action within 15s)
+    # Priority 6: Low Intent / Quick Exit (quick exit <= p25, or <=1 action within 15s)
     if duration <= 7.5 or (total_actions <= 1 and duration <= 15):
         return "RC_LOW_INTENT", "Low Intent / Casual Browsing", "Wishlist reminder (non-intrusive nudge)"
 
-    # Priority 6: General / Ambiguous Hesitation
+    # Priority 7: General / Ambiguous Hesitation
     return "RC_GENERIC", "General Hesitation", "Save cart for later & support assistant nudge"
 
 

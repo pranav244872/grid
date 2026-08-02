@@ -143,21 +143,23 @@ def _supersede_open(conn, session_id: str, only_cause: str | None = None) -> Non
 
 def _upsert_intervention(conn, session_id: str, ts: str, cause: str,
                          explanation: str, headline: str, body: str,
-                         features_json: str | None = None, shap_drivers: str | None = None) -> int:
+                         features_json: str | None = None, shap_drivers: str | None = None,
+                         decision_source: str = "model") -> int:
     """Insert (or update, per session+cause) the intervention row and return its id.
     features_json caches the exact evaluated feature vector so on-demand admin
     explainability (Gemini) can replug it later without recomputation."""
     conn.execute(
         """
         INSERT INTO intervention_log
-            (ts, session_id, root_cause_id, explanation, headline, body, llm_used, features_json, shap_drivers)
-        VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
+            (ts, session_id, root_cause_id, explanation, headline, body, llm_used, features_json, shap_drivers, decision_source)
+        VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
         ON CONFLICT(session_id, root_cause_id) DO UPDATE SET
             ts=excluded.ts, explanation=excluded.explanation,
             headline=excluded.headline, body=excluded.body,
-            features_json=excluded.features_json, shap_drivers=excluded.shap_drivers
+            features_json=excluded.features_json, shap_drivers=excluded.shap_drivers,
+            decision_source=excluded.decision_source
         """,
-        (ts, session_id, cause, explanation, headline, body, features_json, shap_drivers),
+        (ts, session_id, cause, explanation, headline, body, features_json, shap_drivers, decision_source),
     )
     return conn.execute(
         "SELECT id FROM intervention_log WHERE session_id = ? AND root_cause_id = ?",
@@ -242,19 +244,24 @@ def _schedule_close(conn, session_id: str, user_id: int, anchor_ts: int) -> None
                 session_id[:12], max(delay_s, 0.5), anchor_ts)
 
 
-def _log_eval_row(conn, session_id: str, trigger: str, result: dict) -> None:
+def _log_eval_row(conn, session_id: str, trigger: str, result: dict,
+                  decision_source: str = "model") -> None:
+    risk = result.get("abandonment_probability_raw")
+    conf = result.get("confidence_score_raw")
     conn.execute(
         "INSERT INTO evaluation_log (ts, session_id, trigger_event, at_risk, risk_score, "
-        "root_cause_id, confidence, guardrail_applied) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "root_cause_id, confidence, guardrail_applied, decision_source) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             time.strftime("%Y-%m-%d %H:%M:%S"),
             session_id,
             trigger,
             int(result.get("at_risk", 0)),
-            float(result.get("abandonment_probability_raw", 0.0)),
+            float(risk) if risk is not None else None,
             result.get("root_cause_id", "RC_GENERIC"),
-            float(result.get("confidence_score_raw", 0.5)),
+            float(conf) if conf is not None else None,
             int(result.get("guardrail_applied", 0)),
+            decision_source,
         ),
     )
 
@@ -368,10 +375,13 @@ def _evaluate(session_id: str, trigger: str, user_id: int,
         guardrail = bool(result.get("guardrail_applied"))
         risk = float(result.get("abandonment_probability_raw", 0.0))
         copy_source = result.get("copy_source", "template")
+        decision_source = "model"
 
         # ── Phase 2: Post-model override for "Available Offers" interaction ──
         # If user expanded the offers section on a high-price product, override
         # Model B's cause to RC_PRICE regardless of what the classifier said.
+        # risk_score stays (real Model A output); confidence is nulled because
+        # Model B never scored RC_PRICE — carrying its stale number would be fabrication.
         if at_risk:
             offer_views = conn.execute(
                 "SELECT COUNT(*) AS c FROM session_events WHERE session_id = ? "
@@ -381,12 +391,34 @@ def _evaluate(session_id: str, trigger: str, user_id: int,
             if offer_views > 0 and feats.get("max_price_bucket", 0) >= 7:
                 cause = "RC_PRICE"
                 result["root_cause_id"] = cause
+                confidence = None
+                result["confidence_score_raw"] = None
+                decision_source = "deterministic_override"
+                copy_source = "template"
+                explanation = "Offers override: user expanded the available-offers section on a high-price item while at-risk — deterministic RC_PRICE verdict (bypasses Model B)."
+                result["explanation"] = explanation
+                # Offer interaction is itself the price signal — render RC_PRICE copy
+                # from catalog context instead of carrying Model B's original-cause copy.
+                price = int(product_ctx.get("price_inr") or 0) if product_ctx else 0
+                brand = (product_ctx.get("brand") or "").strip() if product_ctx else ""
+                short = "this item"
+                title = (product_ctx or {}).get("title") or ""
+                words = title.split("(")[0].strip().split()
+                short = " ".join(words[:4]) + ("…" if len(words) > 4 else "") if words else short
+                if price >= 1000:
+                    monthly = max(int(round(price / 3 / 10) * 10), 0)
+                    result["intervention_headline"] = f"Split ₹{price:,} into 3 easy EMIs of ₹{monthly:,}"
+                    result["intervention_body"] = (
+                        f"Zero interest, no cost EMI on {brand} {short} — pay over time instead of all at once."
+                    )
                 logger.info("[%s] POST-MODEL OVERRIDE: view_offers + high price → RC_PRICE", session_id[:12])
         ts = time.strftime("%Y-%m-%d %H:%M:%S")
 
-        logger.info("[%s] EVAL: at_risk=%s cause=%s conf=%.3f risk=%.3f guardrail=%s copy=%s trigger=%s",
-                    session_id[:12], at_risk, cause, confidence, risk, guardrail, copy_source, trigger)
-        _log_eval_row(conn, session_id, trigger, result)
+        logger.info("[%s] EVAL: at_risk=%s cause=%s conf=%s risk=%s guardrail=%s copy=%s trigger=%s source=%s",
+                    session_id[:12], at_risk, cause,
+                    f"{confidence:.3f}" if confidence is not None else "None",
+                    f"{risk:.3f}", guardrail, copy_source, trigger, decision_source)
+        _log_eval_row(conn, session_id, trigger, result, decision_source)
 
         base = {
             "ts": ts, "at_risk": int(at_risk), "risk_score": risk,
@@ -394,6 +426,7 @@ def _evaluate(session_id: str, trigger: str, user_id: int,
             "guardrail_applied": int(guardrail),
             "explanation": result.get("explanation", ""),
             "shap_drivers": result.get("shap_drivers"),
+            "decision_source": decision_source,
         }
 
         if not at_risk:
@@ -402,13 +435,14 @@ def _evaluate(session_id: str, trigger: str, user_id: int,
                                                 "headline": "", "body": ""}, epoch)
             # Non-risky verdict on window_close still closes the epoch (already done above).
             # For other triggers, epoch stays open to allow re-evaluation.
-        elif guardrail or confidence < 0.60:
+        elif guardrail or (confidence is not None and confidence < 0.60):
             # Genuine low-confidence guardrail: honest soft nudge.
             _supersede_open(conn, session_id, only_cause=cause)
             iv_id = _upsert_intervention(conn, session_id, ts, cause, base["explanation"],
                                          GUARDRAIL_COPY["headline"], GUARDRAIL_COPY["body"],
                                          features_json=json.dumps(feats) if feats else None,
-                                         shap_drivers=result.get("shap_drivers"))
+                                         shap_drivers=result.get("shap_drivers"),
+                                         decision_source=decision_source)
             _upsert_decision(conn, session_id, {**base, "state": STATE_GUARDRAIL,
                                                 **GUARDRAIL_COPY,
                                                 "intervention_id": iv_id}, epoch)
@@ -421,7 +455,8 @@ def _evaluate(session_id: str, trigger: str, user_id: int,
                                          result.get("intervention_headline"),
                                          result.get("intervention_body"),
                                          features_json=json.dumps(feats) if feats else None,
-                                         shap_drivers=result.get("shap_drivers"))
+                                         shap_drivers=result.get("shap_drivers"),
+                                         decision_source=decision_source)
             llm_used = 1 if copy_source == "gemini" else 0
             conn.execute(
                 "UPDATE intervention_log SET llm_used = ? WHERE session_id = ? AND root_cause_id = ?",
@@ -530,8 +565,11 @@ def reset_session(user_id: int, session_id: str) -> None:
         _epoch_closed.pop(session_id, None)
         _heartbeat_seen.pop(session_id, None)
         _window_anchor.pop(session_id, None)
-        _cancel_close_timer(session_id)
         _last_request.pop(session_id, None)
+    # _cancel_close_timer takes _lock itself — must run OUTSIDE the block above
+    # (non-reentrant Lock: nested acquisition self-deadlocks, wedging every
+    # subsequent cart POST while holding _lock forever).
+    _cancel_close_timer(session_id)
 
 
 def trigger_delivery_intervention(user_id: int, session_id: str, product_ctx: dict | None = None) -> dict | None:
@@ -567,13 +605,15 @@ def trigger_delivery_intervention(user_id: int, session_id: str, product_ctx: di
         explanation = "Signal: user explicitly clicked Delivery Learn More — direct RC_DELIVERY trigger (bypasses ML)."
 
         _supersede_open(conn, session_id, only_cause=cause)
-        iv_id = _upsert_intervention(conn, session_id, ts, cause, explanation, headline, body)
+        iv_id = _upsert_intervention(conn, session_id, ts, cause, explanation, headline, body,
+                                     decision_source="deterministic_override")
 
         decision = {
-            "ts": ts, "state": STATE_SPECIFIC, "at_risk": 1, "risk_score": 0.85,
-            "root_cause_id": cause, "confidence": 0.95, "guardrail_applied": 0,
+            "ts": ts, "state": STATE_SPECIFIC, "at_risk": 1, "risk_score": None,
+            "root_cause_id": cause, "confidence": None, "guardrail_applied": 0,
             "headline": headline, "body": body, "explanation": explanation,
             "shap_drivers": None, "intervention_id": iv_id,
+            "decision_source": "deterministic_override",
         }
         _upsert_decision(conn, session_id, decision, epoch)
         _mark_closed(session_id, epoch)

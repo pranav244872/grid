@@ -103,11 +103,16 @@ def init_db() -> None:
             conn.execute("ALTER TABLE products ADD COLUMN specs_json TEXT")
         if "reviews_json" not in pcols:
             conn.execute("ALTER TABLE products ADD COLUMN reviews_json TEXT")
+        ecols = {r[1] for r in conn.execute("PRAGMA table_info(evaluation_log)")}
+        if "decision_source" not in ecols:
+            conn.execute("ALTER TABLE evaluation_log ADD COLUMN decision_source TEXT DEFAULT 'model'")
         icols = {r[1] for r in conn.execute("PRAGMA table_info(intervention_log)")}
         if "explanation_ai" not in icols:
             conn.execute("ALTER TABLE intervention_log ADD COLUMN explanation_ai TEXT")
         if "features_json" not in icols:
             conn.execute("ALTER TABLE intervention_log ADD COLUMN features_json TEXT")
+        if "decision_source" not in icols:
+            conn.execute("ALTER TABLE intervention_log ADD COLUMN decision_source TEXT DEFAULT 'model'")
         conn.commit()
     finally:
         conn.close()

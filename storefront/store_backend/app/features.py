@@ -61,7 +61,7 @@ def compute_features(conn, session_id: str, anchor_ts: int, now_ts: int) -> dict
         prev_remove_ts[sku] = r["ts_epoch_ms"]
 
     unique_skus = {r["sku_id"] for r in browse}
-    buckets = [info[s][0] for s in browse if s in info]
+    buckets = [info[r["sku_id"]][0] for r in browse if r["sku_id"] in info]
 
     # same_category_ratio over KNOWN-category SKUs only (K); neutral 0.5 when K < 2.
     known_skus = {s for s in unique_skus if s in info}
