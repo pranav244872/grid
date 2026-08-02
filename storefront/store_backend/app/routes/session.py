@@ -1,3 +1,4 @@
+import json
 import time
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -37,12 +38,22 @@ def current_session(user: dict = Depends(auth.get_current_user)):
             "explanation": "",
             "shap_drivers": None,
             "intervention_id": None,
+            "similar_products": [],
+            "anchor_product": None,
         }
         if session_id:
             decision_row = conn.execute(
                 "SELECT * FROM current_decision WHERE session_id = ?", (session_id,)
             ).fetchone()
             if decision_row:
+                try:
+                    similar = json.loads(decision_row["similar_products_json"] or "[]")
+                except (ValueError, TypeError):
+                    similar = []
+                try:
+                    anchor = json.loads(decision_row["anchor_product_json"]) if decision_row["anchor_product_json"] else None
+                except (ValueError, TypeError):
+                    anchor = None
                 state.update({
                     "state": decision_row["state"],
                     "at_risk": bool(decision_row["at_risk"]),
@@ -54,6 +65,8 @@ def current_session(user: dict = Depends(auth.get_current_user)):
                     "explanation": decision_row["explanation"] or "",
                     "shap_drivers": decision_row["shap_drivers"],
                     "intervention_id": decision_row["intervention_id"],
+                    "similar_products": similar,
+                    "anchor_product": anchor,
                 })
         return state
     finally:

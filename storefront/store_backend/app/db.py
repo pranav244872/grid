@@ -76,7 +76,9 @@ CREATE TABLE IF NOT EXISTS current_decision (
     explanation TEXT,
     shap_drivers TEXT,
     intervention_id INTEGER,
-    epoch_ts INTEGER
+    epoch_ts INTEGER,
+    similar_products_json TEXT,
+    anchor_product_json TEXT
 );
 """
 
@@ -98,6 +100,10 @@ def init_db() -> None:
             conn.execute("ALTER TABLE current_decision ADD COLUMN intervention_id INTEGER")
         if "epoch_ts" not in cols:
             conn.execute("ALTER TABLE current_decision ADD COLUMN epoch_ts INTEGER")
+        if "similar_products_json" not in cols:
+            conn.execute("ALTER TABLE current_decision ADD COLUMN similar_products_json TEXT")
+        if "anchor_product_json" not in cols:
+            conn.execute("ALTER TABLE current_decision ADD COLUMN anchor_product_json TEXT")
         pcols = {r[1] for r in conn.execute("PRAGMA table_info(products)")}
         if "specs_json" not in pcols:
             conn.execute("ALTER TABLE products ADD COLUMN specs_json TEXT")

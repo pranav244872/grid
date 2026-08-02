@@ -2,7 +2,9 @@ import time
 import httpx
 
 BASE_URL = "http://localhost:5000/api"
-CREDENTIALS = {"username": "priya.sharma", "password": "password123"}
+# Dedicated test account — the demo account (priya.sharma) may have a live
+# browser tab firing heartbeats, which pollutes the shared session's window.
+CREDENTIALS = {"username": "arjun.mehta", "password": "password123"}
 
 def run_tests():
     print("=" * 60)

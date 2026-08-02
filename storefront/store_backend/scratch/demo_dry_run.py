@@ -49,7 +49,7 @@ def phase(tag, ok, detail):
 def run(pass_no):
     print(f"\n===== DRY RUN #{pass_no} =====")
     c = httpx.Client(timeout=30.0)
-    r = c.post(f"{BASE}/auth/login", json={"username": "priya.sharma", "password": "password123"})
+    r = c.post(f"{BASE}/auth/login", json={"username": "arjun.mehta", "password": "password123"})
     c.headers.update({"Authorization": f"Bearer {r.json()['token']}"})
 
     # A) FAST native RC_PRICE: add PS5 then REMOVE (decisive, ~2s)
@@ -96,12 +96,15 @@ def run(pass_no):
     reset(c)
     c.post(f"{BASE}/cart/add", json={"sku_id": "SKU-BOK-002"})
     time.sleep(0.4)
-    c.get(f"{BASE}/products/SKU-BOK-001")
+    c.get(f"{BASE}/products/SKU-BOK-003")
     d = wait_state(c, timeout=15)
     tr = db_trail_last()
+    cur = c.get(f"{BASE}/session/current").json()
     ok = (tr["ev"] and tr["ev"]["root_cause_id"] == "RC_COMPARISON" and tr["ev"]["decision_source"] == "model")
+    sim_titles = [s.get("title", "") for s in cur.get("similar_products", [])]
+    ok = ok and any("Atomic Habits" in t for t in sim_titles)
     phase("D) COMPARISON native (similar-product click)", ok,
-          f"state={d.get('state')} cause={tr.get('ev',{}).get('root_cause_id')} src={tr.get('ev',{}).get('decision_source')} conf={tr.get('ev',{}).get('confidence')}")
+          f"state={d.get('state')} cause={tr.get('ev',{}).get('root_cause_id')} src={tr.get('ev',{}).get('decision_source')} conf={tr.get('ev',{}).get('confidence')} similar={sim_titles[:2]}")
 
     # D2) negative: a bare search must NOT trigger the comparison widget
     reset(c)

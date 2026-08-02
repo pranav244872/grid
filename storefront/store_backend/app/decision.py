@@ -88,31 +88,36 @@ def _upsert_decision(conn, session_id: str, decision: dict, epoch: int) -> None:
         """
         INSERT INTO current_decision
             (session_id, ts, state, at_risk, risk_score, root_cause_id, confidence,
-             guardrail_applied, headline, body, explanation, shap_drivers, intervention_id, epoch_ts)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             guardrail_applied, headline, body, explanation, shap_drivers, intervention_id,
+             epoch_ts, similar_products_json, anchor_product_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(session_id) DO UPDATE SET
             ts=excluded.ts, state=excluded.state, at_risk=excluded.at_risk,
             risk_score=excluded.risk_score, root_cause_id=excluded.root_cause_id,
             confidence=excluded.confidence, guardrail_applied=excluded.guardrail_applied,
             headline=excluded.headline, body=excluded.body,
             explanation=excluded.explanation, shap_drivers=excluded.shap_drivers,
-            intervention_id=excluded.intervention_id, epoch_ts=excluded.epoch_ts
+            intervention_id=excluded.intervention_id, epoch_ts=excluded.epoch_ts,
+            similar_products_json=excluded.similar_products_json,
+            anchor_product_json=excluded.anchor_product_json
         """,
         (
             session_id,
             decision.get("ts"),
             decision.get("state"),
-            decision.get("at_risk"),
-            decision.get("risk_score"),
+            decision.get("at_risk", 0),
+            decision.get("risk_score", 0.0),
             decision.get("root_cause_id"),
             decision.get("confidence"),
-            decision.get("guardrail_applied"),
-            decision.get("headline"),
-            decision.get("body"),
-            decision.get("explanation"),
+            decision.get("guardrail_applied", 0),
+            decision.get("headline", ""),
+            decision.get("body", ""),
+            decision.get("explanation", ""),
             decision.get("shap_drivers"),
             decision.get("intervention_id"),
             epoch,
+            json.dumps(decision.get("similar_products") or []),
+            json.dumps(decision.get("anchor_product") or None),
         ),
     )
     try:
@@ -169,7 +174,14 @@ def _upsert_intervention(conn, session_id: str, ts: str, cause: str,
 
 def _product_context(conn, session_id: str, anchor_ts: int) -> dict | None:
     """Product/offer context for the most recently touched SKU in the window
-    (feeds the Gemini copy prompt — catalog data only, never the clickstream)."""
+    (feeds the Gemini copy prompt — catalog data only, never the clickstream).
+
+    The comparison set is built from the products the customer ACTUALLY touched
+    in this window: the comparison category is the one with the most distinct
+    SKUs touched (the group they're deciding between), the anchor is the most
+    recently touched product IN that category, and the alternatives are the
+    other same-category touches (most recent first). A static similar_skus list
+    is only a fallback when nothing was touched in a shared category."""
     row = conn.execute(
         """
         SELECT sku_id FROM session_events
@@ -181,30 +193,81 @@ def _product_context(conn, session_id: str, anchor_ts: int) -> dict | None:
     ).fetchone()
     if not row:
         return None
-    p = conn.execute("SELECT * FROM products WHERE sku_id = ?", (row["sku_id"],)).fetchone()
+    most_recent_sku = row["sku_id"]
+    p = conn.execute("SELECT * FROM products WHERE sku_id = ?", (most_recent_sku,)).fetchone()
     if not p:
         return None
-    try:
-        similar = json.loads(p["similar_skus"] or "[]")[:3]
-    except (ValueError, TypeError):
-        similar = []
+
+    # Distinct SKUs touched in this window with their latest touch timestamp.
+    touched = conn.execute(
+        """
+        SELECT sku_id, MAX(ts_epoch_ms) AS last_ts FROM session_events
+        WHERE session_id = ? AND event_type IN ('add_to_cart', 'product_detail_view', 'remove_from_cart')
+          AND sku_id IS NOT NULL AND ts_epoch_ms >= ? AND ts_epoch_ms <= ?
+        GROUP BY sku_id ORDER BY MAX(ts_epoch_ms) DESC
+        """,
+        (session_id, anchor_ts, anchor_ts + WINDOW_MS),
+    ).fetchall()
+    if not touched:
+        return None
+
+    # Group touched SKUs by category; the comparison category is the one with
+    # the most distinct SKUs (>= 2 means the customer is deciding between them).
+    by_cat: dict[str, list[str]] = {}
+    for t in touched:
+        cat = _category_of(conn, t["sku_id"])
+        by_cat.setdefault(cat, []).append(t["sku_id"])
+
+    comp_cat = max(by_cat.items(), key=lambda kv: len(kv[1]))[0]
+    if len(by_cat[comp_cat]) < 2:
+        # No category has 2+ distinct touches — comparison can't fire off this
+        # window, fall back to the anchor's static similar list.
+        comp_cat = p["category"]
+
+    comp_skus = by_cat.get(comp_cat, [])
+    if len(comp_skus) < 2:
+        try:
+            similar = json.loads(p["similar_skus"] or "[]")
+        except (ValueError, TypeError):
+            similar = []
+        comp_skus = [s for s in similar if s != most_recent_sku and _category_of(conn, s) == comp_cat][:3]
+
+    anchor_sku = comp_skus[0]  # most recently touched within the comparison set
+    alt_skus = comp_skus[1:3]
+
+    anchor = conn.execute(
+        "SELECT sku_id, title, price_inr, rating, brand, category, review_count, "
+        "emi_available, shipping_timeline, review_summary FROM products WHERE sku_id = ?",
+        (anchor_sku,),
+    ).fetchone()
+    if not anchor:
+        return None
+
     sim_products = []
-    for sku in similar:
-        s = conn.execute("SELECT title, price_inr, rating FROM products WHERE sku_id = ?", (sku,)).fetchone()
+    for sku in alt_skus:
+        s = conn.execute("SELECT sku_id, title, price_inr, rating FROM products WHERE sku_id = ?", (sku,)).fetchone()
         if s:
-            sim_products.append({"title": s["title"], "price_inr": s["price_inr"], "rating": s["rating"]})
+            sim_products.append({"sku_id": s["sku_id"], "title": s["title"],
+                                 "price_inr": s["price_inr"], "rating": s["rating"]})
     return {
-        "title": p["title"],
-        "brand": p["brand"],
-        "price_inr": p["price_inr"],
-        "category": p["category"],
-        "rating": p["rating"],
-        "review_count": p["review_count"],
-        "emi_available": p["emi_available"],
-        "shipping_timeline": p["shipping_timeline"],
-        "review_summary": p["review_summary"],
+        "title": anchor["title"],
+        "brand": anchor["brand"],
+        "price_inr": anchor["price_inr"],
+        "category": anchor["category"],
+        "rating": anchor["rating"],
+        "review_count": anchor["review_count"],
+        "emi_available": anchor["emi_available"],
+        "shipping_timeline": anchor["shipping_timeline"],
+        "review_summary": anchor["review_summary"],
+        "anchor_product": {"sku_id": anchor["sku_id"], "title": anchor["title"],
+                           "price_inr": anchor["price_inr"], "rating": anchor["rating"]},
         "similar_products": sim_products,
     }
+
+
+def _category_of(conn, sku_id: str) -> str | None:
+    r = conn.execute("SELECT category FROM products WHERE sku_id = ?", (sku_id,)).fetchone()
+    return r["category"] if r else None
 
 
 def _sweep_ignored(conn) -> None:
@@ -429,6 +492,8 @@ def _evaluate(session_id: str, trigger: str, user_id: int,
             "explanation": result.get("explanation", ""),
             "shap_drivers": result.get("shap_drivers"),
             "decision_source": decision_source,
+            "similar_products": (product_ctx or {}).get("similar_products") or [],
+            "anchor_product": (product_ctx or {}).get("anchor_product") or None,
         }
 
         if not at_risk:

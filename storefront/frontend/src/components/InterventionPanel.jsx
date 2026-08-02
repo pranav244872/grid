@@ -14,8 +14,14 @@ function widgetFor(t, { cart, product, dismissToast, onDismissOuter }) {
   switch (t.root_cause_id) {
     case "RC_PRICE":     return <EmiWidget cart={cart} {...props} />;
     case "RC_COMPARISON": {
-      const similar = product?.similar_products || cart?.items?.[0]?.similar_products || [];
-      return <ComparisonWidget similar={similar} {...props} />;
+      const fallback = product?.similar_products || cart?.items?.[0]?.similar_products || [];
+      const alternatives = t.similar_products && t.similar_products.length > 0
+        ? t.similar_products
+        : fallback;
+      const rows = t.anchor_product
+        ? [t.anchor_product, ...alternatives]
+        : alternatives;
+      return <ComparisonWidget similar={rows} {...props} />;
     }
     case "RC_QUALITY":   return <ReviewWidget reviewSummary={product?.review_summary} {...props} />;
     case "RC_DELIVERY":  return <DeliveryWidget cart={cart} {...props} />;

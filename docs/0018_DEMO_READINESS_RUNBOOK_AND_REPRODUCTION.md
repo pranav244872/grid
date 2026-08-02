@@ -149,9 +149,11 @@ Expected: `RC_DELIVERY`, source `model`, conf **0.9965**, trigger `window_close`
 > A bare search does **not** trigger the comparison widget — the engine only fires RC_COMPARISON when the customer actually opens a second product in the *same* category (recommended/similar card click).
 
 1. Add a book (`SKU-BOK-002`).
-2. Click a **recommended / similar** card on the PDP (e.g. `SKU-BOK-001` — same "Books & Stationery" category).
-3. Expected: `RC_COMPARISON`, source `model`, conf ~0.85, side-by-side widget.
+2. Click a **recommended / similar** card on the PDP (e.g. `SKU-BOK-003` — same "Books & Stationery" category).
+3. Expected: `RC_COMPARISON`, source `model`, conf ~0.85–0.95, side-by-side widget. The grid shows the two products you actually browsed — anchor (the PDP you're on) first, then the alternative you came from. This works for ANY same-category pair in both directions (verified: books, cameras, audio).
 4. Negative check: search `playstation` (another category) → no widget appears; session stays quiet (`state=none`).
+
+> Why it never shows a "wrong" product: the comparison set is built from the SKUs the customer *actually touched* in the 120s window (same category, most recent first) — not the catalog's static `similar_skus` list (which may contain unrelated SKUs like a Kindle under books). The list travels with the decision payload (`similar_products` + `anchor_product`), so the widget on any page renders exactly what the engine compared.
 
 ---
 
@@ -196,6 +198,8 @@ Expected: copy "Need a bit more time? We'll save this for later", source `model`
 ---
 
 ## 5. Verify-Only Scripts (run inside repo venv, pointing at live 5000)
+
+> Both scripts now log in as the **dedicated test account `arjun.mehta` / `password123`** — never `priya.sharma`. A live browser tab on the demo account fires dwell heartbeats into its shared session, injecting a second SKU into the test window and corrupting RC_QUALITY assertions. The test account keeps runs hermetic.
 
 ```bash
 # Full scenario suite (fixed, includes wait poller) — expects 4 PASS
