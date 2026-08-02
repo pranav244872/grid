@@ -1,0 +1,368 @@
+from fastapi import APIRouter, Depends, HTTPException
+
+from app import ai_client, auth, db, decision
+
+import json
+
+router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+@router.get("/live_feed")
+def live_feed(limit: int = 20, user: dict = Depends(auth.require_admin)):
+    """Most recent raw events across ALL sessions, newest first, joined with
+    username + product info. This shows raw user actions (not AI decisions)."""
+    conn = db.get_conn()
+    try:
+        rows = conn.execute(
+            """
+            SELECT se.ts_epoch_ms, u.username, se.session_id, se.event_type,
+                   se.sku_id, p.title AS product_title, p.brand, se.query
+            FROM session_events se
+            JOIN users u ON u.id = se.user_id
+            LEFT JOIN products p ON p.sku_id = se.sku_id
+            ORDER BY se.ts_epoch_ms DESC LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return {"events": [dict(r) for r in rows]}
+    finally:
+        conn.close()
+
+
+def _session_is_live(conn, user_id: int, session_id: str) -> bool:
+    """Live = cart non-empty AND a 120s window is still open for this session."""
+    row = conn.execute("SELECT COUNT(*) AS c FROM cart_items WHERE user_id = ?", (user_id,)).fetchone()
+    if not row or row["c"] == 0:
+        return False
+    ep = conn.execute("SELECT last_epoch_start_ts FROM user_state WHERE user_id = ?", (user_id,)).fetchone()
+    epoch_start = ep["last_epoch_start_ts"] if ep else 0
+    anchor = conn.execute(
+        "SELECT MIN(ts_epoch_ms) AS a FROM session_events "
+        "WHERE session_id = ? AND event_type = 'add_to_cart' AND ts_epoch_ms > ?",
+        (session_id, epoch_start),
+    ).fetchone()
+    if not anchor or anchor["a"] is None:
+        return False
+    import time as _t
+    return int(_t.time() * 1000) - anchor["a"] < decision.WINDOW_MS
+
+
+@router.get("/overview")
+def overview(user: dict = Depends(auth.require_admin)):
+    conn = db.get_conn()
+    try:
+        total_evals = conn.execute("SELECT COUNT(*) AS c FROM evaluation_log").fetchone()["c"]
+        at_risk = conn.execute("SELECT COUNT(*) AS c FROM evaluation_log WHERE at_risk = 1").fetchone()["c"]
+        guardrails = conn.execute(
+            "SELECT COUNT(*) AS c FROM evaluation_log WHERE guardrail_applied = 1"
+        ).fetchone()["c"]
+
+        shown = conn.execute("SELECT COUNT(*) AS c FROM intervention_log").fetchone()["c"]
+        resp_rows = conn.execute(
+            "SELECT user_response, COUNT(*) AS c FROM intervention_log GROUP BY user_response"
+        ).fetchall()
+        responses = {r["user_response"]: r["c"] for r in resp_rows if r["user_response"]}
+        engaged = responses.get("clicked", 0) + responses.get("converted", 0)
+        ctr = round(engaged / shown * 100, 1) if shown else 0.0
+
+        llm = conn.execute(
+            "SELECT AVG(llm_latency_ms) AS avg_ms, MAX(llm_latency_ms) AS max_ms "
+            "FROM intervention_log WHERE llm_used = 1"
+        ).fetchone()
+        llm_calls = conn.execute("SELECT COUNT(*) AS c FROM intervention_log WHERE llm_used = 1").fetchone()["c"]
+
+        causes = conn.execute(
+            "SELECT root_cause_id, COUNT(*) AS c FROM intervention_log GROUP BY root_cause_id"
+        ).fetchall()
+
+        return {
+            "total_evaluations": total_evals,
+            "at_risk_count": at_risk,
+            "guardrail_count": guardrails,
+            "guardrail_rate": round(guardrails / at_risk * 100, 1) if at_risk else 0.0,
+            "interventions_shown": shown,
+            "responses": responses,
+            "engaged": engaged,
+            "click_through_rate": f"{ctr}%",
+            "llm_calls": llm_calls,
+            "llm_avg_ms": round(llm["avg_ms"]) if llm and llm["avg_ms"] else None,
+            "llm_max_ms": llm["max_ms"] if llm and llm["max_ms"] else None,
+            "root_cause_breakdown": {r["root_cause_id"]: r["c"] for r in causes},
+        }
+    finally:
+        conn.close()
+
+
+@router.get("/evaluations")
+def evaluations(limit: int = 100, user: dict = Depends(auth.require_admin)):
+    conn = db.get_conn()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM evaluation_log ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
+        return {"evaluations": [dict(r) for r in rows]}
+    finally:
+        conn.close()
+
+
+@router.get("/interventions")
+def interventions(limit: int = 100, user: dict = Depends(auth.require_admin)):
+    conn = db.get_conn()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM intervention_log ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
+        return {"interventions": [dict(r) for r in rows]}
+    finally:
+        conn.close()
+
+
+@router.get("/interventions/{intervention_id}/explain_ai")
+def intervention_explain_ai(intervention_id: int, user: dict = Depends(auth.require_admin)):
+    """Lazy admin-only explainability: Gemini narrates why this intervention fired,
+    grounded in the stored feature vector. Result is cached in intervention_log
+    (explanation_ai column) — subsequent calls are a plain SQLite read."""
+    conn = db.get_conn()
+    try:
+        iv = conn.execute(
+            "SELECT * FROM intervention_log WHERE id = ?", (intervention_id,),
+        ).fetchone()
+        if not iv:
+            raise HTTPException(status_code=404, detail="Intervention not found")
+        if iv["explanation_ai"]:
+            return {"intervention_id": intervention_id, "explanation": iv["explanation_ai"],
+                    "source": "cached", "cached": True}
+
+        session: dict = {}
+        if iv["features_json"]:
+            try:
+                session.update(json.loads(iv["features_json"]))
+            except (ValueError, TypeError):
+                pass
+        session.update({
+            "session_id_hash": iv["session_id"],
+            "root_cause_id": iv["root_cause_id"],
+            "shap_drivers": iv["shap_drivers"],
+        })
+        explanation, source = ai_client.explain_admin(
+            session,
+            product_context=_product_context_for_session(conn, iv["session_id"]),
+        )
+        conn.execute(
+            "UPDATE intervention_log SET explanation_ai = ? WHERE id = ?",
+            (explanation, intervention_id),
+        )
+        conn.commit()
+        return {"intervention_id": intervention_id, "explanation": explanation,
+                "source": source, "cached": False}
+    finally:
+        conn.close()
+
+
+def _product_context_for_session(conn, session_id: str) -> dict | None:
+    """Most recently touched SKU context (mirrors decision.py for narration grounding)."""
+    row = conn.execute(
+        "SELECT sku_id FROM session_events WHERE session_id = ? AND sku_id IS NOT NULL "
+        "AND event_type != 'search' ORDER BY ts_epoch_ms DESC LIMIT 1",
+        (session_id,),
+    ).fetchone()
+    if not row:
+        return None
+    p = conn.execute("SELECT * FROM products WHERE sku_id = ?", (row["sku_id"],)).fetchone()
+    if not p:
+        return None
+    try:
+        similar = json.loads(p["similar_skus"] or "[]")[:3]
+    except (ValueError, TypeError):
+        similar = []
+    sims = [
+        {"title": s["title"], "price_inr": s["price_inr"], "rating": s["rating"]}
+        for sku in similar
+        if (s := conn.execute(
+            "SELECT title, price_inr, rating FROM products WHERE sku_id = ?", (sku,),
+        ).fetchone())
+    ]
+    return {
+        "title": p["title"], "brand": p["brand"], "price_inr": p["price_inr"],
+        "category": p["category"], "emi_available": p["emi_available"],
+        "shipping_timeline": p["shipping_timeline"],
+        "review_summary": p["review_summary"], "similar_products": sims,
+    }
+
+
+@router.get("/session/{session_id}")
+def session_trail(session_id: str, user: dict = Depends(auth.require_admin)):
+    conn = db.get_conn()
+    try:
+        evals = conn.execute(
+            "SELECT * FROM evaluation_log WHERE session_id = ? ORDER BY id", (session_id,)
+        ).fetchall()
+        interventions = conn.execute(
+            "SELECT * FROM intervention_log WHERE session_id = ? ORDER BY id", (session_id,)
+        ).fetchall()
+        events = conn.execute(
+            "SELECT ts_epoch_ms, event_type, sku_id, query FROM session_events "
+            "WHERE session_id = ? ORDER BY ts_epoch_ms", (session_id,)
+        ).fetchall()
+        user_row = conn.execute(
+            "SELECT u.username, se.user_id FROM session_events se "
+            "JOIN users u ON u.id = se.user_id WHERE se.session_id = ? LIMIT 1", (session_id,)
+        ).fetchone()
+        return {
+            "session_id": session_id,
+            "username": user_row["username"] if user_row else None,
+            "is_live": _session_is_live(conn, user_row["user_id"], session_id) if user_row else False,
+            "events": [dict(r) for r in events],
+            "evaluations": [dict(r) for r in evals],
+            "interventions": [dict(r) for r in interventions],
+        }
+    finally:
+        conn.close()
+
+
+@router.get("/sessions")
+def list_sessions(limit: int = 200, user: dict = Depends(auth.require_admin)):
+    """One row per observed session, newest activity first — metadata only
+    (no embedded events) so the Sessions list page stays one cheap query."""
+    conn = db.get_conn()
+    try:
+        rows = conn.execute(
+            """
+            SELECT se.session_id, se.user_id, u.username,
+                   MIN(se.ts_epoch_ms) AS started_ts, MAX(se.ts_epoch_ms) AS last_ts,
+                   COUNT(*) AS event_count,
+                   (SELECT COUNT(*) FROM evaluation_log el WHERE el.session_id = se.session_id) AS evals,
+                   (SELECT MAX(el2.risk_score) FROM evaluation_log el2
+                    WHERE el2.session_id = se.session_id AND el2.at_risk = 1) AS max_risk,
+                   (SELECT el3.root_cause_id FROM evaluation_log el3
+                    WHERE el3.session_id = se.session_id AND el3.at_risk = 1
+                    ORDER BY el3.id DESC LIMIT 1) AS last_cause,
+                   (SELECT COUNT(*) FROM intervention_log il WHERE il.session_id = se.session_id) AS interventions
+            FROM session_events se
+            JOIN users u ON u.id = se.user_id
+            GROUP BY se.session_id
+            ORDER BY last_ts DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        result = []
+        for r in rows:
+            d = dict(r)
+            d["is_live"] = _session_is_live(conn, d["user_id"], d["session_id"])
+            result.append(d)
+        return {"sessions": result}
+    finally:
+        conn.close()
+
+
+@router.get("/users/{user_id}")
+def user_profile(user_id: int, user: dict = Depends(auth.require_admin)):
+    """Small profile card for the user-detail page header."""
+    conn = db.get_conn()
+    try:
+        u = conn.execute("SELECT id, username, email, role FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not u:
+            raise HTTPException(status_code=404, detail="User not found")
+        cart_items_row = conn.execute(
+            "SELECT COALESCE(SUM(qty), 0) AS c FROM cart_items WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        cart_items = cart_items_row["c"] if cart_items_row else 0
+
+        st = conn.execute(
+            "SELECT DISTINCT session_id FROM session_events WHERE user_id = ?", (user_id,)
+        ).fetchall()
+
+        first_row = conn.execute(
+            "SELECT MIN(ts_epoch_ms) AS t FROM session_events WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        first_seen = first_row["t"] if (first_row and first_row["t"]) else 0
+
+        evals_atrisk_row = conn.execute(
+            """
+            SELECT COUNT(*) AS c FROM evaluation_log el
+            WHERE el.session_id IN (SELECT session_id FROM session_events WHERE user_id = ?)
+              AND el.at_risk = 1
+            """,
+            (user_id,),
+        ).fetchone()
+        evals_atrisk = evals_atrisk_row["c"] if evals_atrisk_row else 0
+
+        us = conn.execute(
+            "SELECT cart_epoch FROM user_state WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        cart_epoch = us["cart_epoch"] if (us and us["cart_epoch"] is not None) else 0
+
+        return {
+            "id": u["id"],
+            "username": u["username"],
+            "email": u["email"],
+            "role": u["role"],
+            "cart_items": cart_items,
+            "sessions_count": len(st),
+            "at_risk_evals": evals_atrisk,
+            "cart_epoch": cart_epoch,
+            "first_seen_ts": first_seen,
+        }
+    finally:
+        conn.close()
+
+
+@router.get("/users/{user_id}/sessions")
+def user_sessions(user_id: int, user: dict = Depends(auth.require_admin)):
+    """Metadata-only session list for a single user (timeline events are served
+    by /admin/session/{id} — no need to embed them here)."""
+    conn = db.get_conn()
+    try:
+        u = conn.execute("SELECT username FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not u:
+            raise HTTPException(status_code=404, detail="User not found")
+        sessions = conn.execute(
+            """
+            SELECT session_id, MIN(ts_epoch_ms) AS started_ts, MAX(ts_epoch_ms) AS last_ts,
+                   COUNT(*) AS event_count
+            FROM session_events WHERE user_id = ? GROUP BY session_id ORDER BY last_ts DESC
+            """,
+            (user_id,),
+        ).fetchall()
+        result = []
+        for s in sessions:
+            result.append({
+                "session_id": s["session_id"],
+                "started_ts": s["started_ts"],
+                "last_ts": s["last_ts"],
+                "event_count": s["event_count"],
+                "is_live": _session_is_live(conn, user_id, s["session_id"]),
+            })
+        return {"username": u["username"], "user_id": user_id, "sessions": result}
+    finally:
+        conn.close()
+
+
+@router.get("/users")
+def list_users(user: dict = Depends(auth.require_admin)):
+    conn = db.get_conn()
+    try:
+        users = conn.execute("SELECT id, username, email, role FROM users ORDER BY id").fetchall()
+        result = []
+        for u in users:
+            uid = u["id"]
+            cart_count = conn.execute("SELECT SUM(qty) AS c FROM cart_items WHERE user_id = ?", (uid,)).fetchone()["c"] or 0
+            session_row = conn.execute(
+                "SELECT session_id, MAX(ts_epoch_ms) AS last_ts FROM session_events WHERE user_id = ? GROUP BY session_id ORDER BY last_ts DESC LIMIT 1",
+                (uid,)
+            ).fetchone()
+            s_count = conn.execute("SELECT COUNT(DISTINCT session_id) AS c FROM session_events WHERE user_id = ?", (uid,)).fetchone()["c"] or 0
+            result.append({
+                "id": uid,
+                "username": u["username"],
+                "email": u["email"],
+                "role": u["role"],
+                "cart_items": cart_count,
+                "sessions_count": s_count,
+                "last_session_id": session_row["session_id"] if session_row else None
+            })
+        return {"users": result}
+    finally:
+        conn.close()
+

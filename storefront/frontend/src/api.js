@@ -1,0 +1,120 @@
+const BASE = import.meta.env.VITE_API_URL || "";
+const TOKEN_KEY = "cartflip_token";
+const SESSION_KEY = "cartflip_session";
+const USER_KEY = "cartflip_user";
+
+export function setAuth(token, sessionId, user) {
+  localStorage.setItem(TOKEN_KEY, token);
+  if (sessionId) localStorage.setItem(SESSION_KEY, sessionId);
+  if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
+  console.log(
+    "%c[CartFlip Auth]%c User logged in: %c" + (user?.username || "") + "%c (Session ID: " + (sessionId || "") + ")",
+    "background: #5433eb; color: #fff; font-weight: bold; padding: 2px 6px; border-radius: 4px;",
+    "color: #10b981; font-weight: bold;",
+    "color: #3b82f6; font-weight: bold;",
+    "color: #6b7280;"
+  );
+}
+
+export function getToken() { return localStorage.getItem(TOKEN_KEY); }
+export function getUser() {
+  try { return JSON.parse(localStorage.getItem(USER_KEY) || "null"); } catch { return null; }
+}
+export function clearAuth() {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(SESSION_KEY);
+  localStorage.removeItem(USER_KEY);
+}
+
+// Log every single call unconditionally with color-coded badges
+export async function api(path, { method = "GET", body } = {}) {
+  const headers = {};
+  const t = getToken();
+  if (t) headers.Authorization = `Bearer ${t}`;
+  if (body) headers["Content-Type"] = "application/json";
+  const url = path.startsWith("/api") ? path : `/api${path}`;
+  const t0 = performance.now();
+
+  // Category styling based on call type
+  let categoryStyle = "background: #3b82f6; color: #fff;"; // default blue
+  let tag = "API";
+
+  if (path.includes("heartbeat")) {
+    categoryStyle = "background: #ec4899; color: #fff;";
+    tag = "Heartbeat 💓";
+  } else if (path.includes("session")) {
+    categoryStyle = "background: #8b5cf6; color: #fff;";
+    tag = "ML Session 🧠";
+  } else if (path.includes("cart")) {
+    categoryStyle = "background: #f59e0b; color: #fff;";
+    tag = "Cart Event 🛒";
+  } else if (path.includes("search")) {
+    categoryStyle = "background: #06b6d4; color: #fff;";
+    tag = "Search Event 🔍";
+  } else if (path.includes("auth")) {
+    categoryStyle = "background: #10b981; color: #fff;";
+    tag = "Auth 🔑";
+  }
+
+  console.log(
+    `%c[${tag}]%c ${method} ${path}`,
+    categoryStyle + " font-weight: bold; padding: 2px 6px; border-radius: 4px;",
+    "color: #1f2937; font-weight: 600;",
+    ...(body ? [{ payload: body }] : [])
+  );
+
+  let res;
+  try {
+    res = await fetch(BASE + url, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (err) {
+    const durationMs = Math.round(performance.now() - t0);
+    console.error(
+      `%c[${tag} NETWORK ERROR]%c ${method} ${path} failed after ${durationMs}ms`,
+      "background: #ef4444; color: #fff; font-weight: bold; padding: 2px 6px; border-radius: 4px;",
+      "color: #ef4444;",
+      err
+    );
+    throw err;
+  }
+
+  const durationMs = Math.round(performance.now() - t0);
+
+  if (res.status === 401) {
+    console.warn(
+      `%c[${tag} 401]%c Session expired or unauthorized for ${path}`,
+      "background: #f59e0b; color: #fff; font-weight: bold; padding: 2px 6px; border-radius: 4px;",
+      "color: #d97706;"
+    );
+    clearAuth();
+    if (!window.location.pathname.startsWith("/login")) window.location.href = "/login";
+    throw new Error("unauthorized");
+  }
+
+  if (!res.ok) {
+    const d = await res.json().catch(() => ({}));
+    console.error(
+      `%c[${tag} ERROR ${res.status}]%c ${method} ${path} (${durationMs}ms):`,
+      "background: #ef4444; color: #fff; font-weight: bold; padding: 2px 6px; border-radius: 4px;",
+      "color: #ef4444;",
+      d.detail || res.statusText
+    );
+    throw new Error(d.detail || res.statusText);
+  }
+
+  const data = await res.json();
+
+  console.log(
+    `%c[${tag} ${res.status}]%c ${method} ${path} (${durationMs}ms):`,
+    "background: #10b981; color: #fff; font-weight: bold; padding: 2px 6px; border-radius: 4px;",
+    "color: #059669;",
+    data
+  );
+
+  return data;
+}
+
+export const fmtINR = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");

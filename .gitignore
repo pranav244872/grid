@@ -42,3 +42,13 @@ frontend/node_modules/
 frontend/build/
 frontend/dist/
 frontend/.next/
+storefront/store_backend/static/
+storefront/store_backend/data/*.db
+storefront/store_backend/data/*.db-*
+storefront/frontend/node_modules/
+storefront/frontend/dist/
+
+# Local planning / tooling (never commit — may contain credentials)
+.kilo/
+implementation_plan.md
+pranav.md

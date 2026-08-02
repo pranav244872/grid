@@ -1,0 +1,22 @@
+services:
+  storefront:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cartflip_storefront
+    ports:
+      - "5000:5000"
+    environment:
+      - AI_BASE_URL=${AI_BASE_URL:-http://cartflip_ai_microservice:8000}
+      - STORE_DB_PATH=/app/data/catalog.db
+    restart: unless-stopped
+    volumes:
+      - storefront_data:/app/data
+
+volumes:
+  storefront_data:
+
+networks:
+  default:
+    name: cartflip_network
+    external: true
