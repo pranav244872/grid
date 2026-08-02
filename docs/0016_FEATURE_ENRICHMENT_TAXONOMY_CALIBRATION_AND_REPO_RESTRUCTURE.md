@@ -136,6 +136,25 @@ Endpoint verified post-rebuild: `POST /api/evaluate_session` with `same_category
 
 Near the recalibrated 7.5s quick-exit boundary, Model B's `max predict_proba` drops **0.630 → 0.490** (delta 0.141) across a 1-second duration change, and the **guardrail fires** on the 8s side (fallback intervention instead of a confident recommendation). This is concrete evidence that confidence is fractional near real decision boundaries — not pinned at 99% everywhere.
 
+### S11 — the "organic" probe was not actually organic
+
+Scenario S11 attempted a low-risk organic session (90s dwell, 8 actions, 4 detail views, one search) as a designed no-cause probe — and the model **flagged it at-risk with RC_COMPARISON** (search + 0.25 CTR crossed the risk threshold and matched the comparison rule). The fixture was riskier than intended, not a bug, but it is recorded here for the same reason as the S8 finding: the model is conservative at its boundaries, and the demo narrative should not imply we demonstrated a "leave organic buyers alone" path live (a genuinely quiet session — e.g., S8's 25s/1-action, 0.67 risk — does clear the threshold).
+
 ### Finding: LOW_INTENT 30s-cap branch is unreachable live
 
 Sessions matching the `actions <= 1 AND duration <= 30` branch (e.g., 25s, 1 action) are rated **0.67 risk by Model A — below the 0.7889 threshold**, so Model B never runs and the wishlist-reminder intervention never fires for them. The `duration <= 7.5s` quick-exit branch IS reachable live (dense quick exits like 7s/6-actions rate 0.94 risk). Implication: the low-urgency wishlist nudge effectively serves only dense quick-exit sessions; sparse one-event sessions are treated as organic. This is consistent with the honest threshold tradeoff (Model A sensitivity 0.59 at Youden's J) and is stated here so the demo narrative doesn't overclaim LOW_INTENT coverage.
+
+---
+
+## 7. Model Artifact Tracking & Regeneration (gitignore reality)
+
+The four artifacts in `ai_microservice/models/saved_models/` (`model_a_abandonment.joblib` ~0.85 MB, `model_b_root_cause.joblib` ~8 MB, `feature_names.joblib`, `best_threshold.joblib`) are **gitignored** (`*.joblib`), and so are the input CSVs (`data/raw/*`, `data/processed/*.csv`) — a fresh clone cannot retrain from committed data. The durable, versioned artifact is the **Docker image**: there is no `.dockerignore` in `ai_microservice/`, so `saved_models/` is baked into the build, and `docker commit`/`docker save` preserves the exact weights that passed the 11-scenario live suite.
+
+If a retrain is ever required, the exact chain is (repo root, `.venv`, original raw datasets present in `data/raw/`):
+
+```bash
+PYTHONPATH=ai_microservice .venv/bin/python training/data_processing/extract_truncated_sessions_120s.py  # -> data/processed/realtime_cart_sessions_120s.csv
+PYTHONPATH=ai_microservice .venv/bin/python training/data_processing/tag_root_causes_120s.py             # re-tags the CSV in place
+PYTHONPATH=ai_microservice .venv/bin/python training/models/train_classifier.py                          # -> the 4 .joblib artifacts
+docker compose up -d --build
+```

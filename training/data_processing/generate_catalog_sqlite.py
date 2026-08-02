@@ -242,7 +242,41 @@ def generate_catalog():
                 "overall": f"Rated {rating}/5 based on {review_count} verified buyers."
             }
 
-            placeholder_img = f"https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?w=500&auto=format&fit=crop&q=60"
+            cat_images_map = {
+                "Mobiles & Smartphones": [
+                    "https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=600&auto=format&fit=crop",
+                    "https://images.unsplash.com/photo-1610945265064-0e34e5519bbf?w=600&auto=format&fit=crop",
+                    "https://images.unsplash.com/photo-1598327105666-5b89351aff97?w=600&auto=format&fit=crop",
+                ],
+                "Laptops & Computers": [
+                    "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=600&auto=format&fit=crop",
+                    "https://images.unsplash.com/photo-1588872657578-7efd1f1555ed?w=600&auto=format&fit=crop",
+                    "https://images.unsplash.com/photo-1603302576837-37561b2e2302?w=600&auto=format&fit=crop",
+                ],
+                "Audio & Headphones": [
+                    "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=600&auto=format&fit=crop",
+                    "https://images.unsplash.com/photo-1546435770-a3e426bf472b?w=600&auto=format&fit=crop",
+                    "https://images.unsplash.com/photo-1590658268037-6bf12165a8df?w=600&auto=format&fit=crop",
+                ],
+                "Smartwatches & Wearables": [
+                    "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop",
+                    "https://images.unsplash.com/photo-1508685096489-7aacd43bd3b1?w=600&auto=format&fit=crop",
+                ],
+                "Home Electronics & TVs": [
+                    "https://images.unsplash.com/photo-1593784991095-a205069470b6?w=600&auto=format&fit=crop",
+                    "https://images.unsplash.com/photo-1509281373149-e957c6296406?w=600&auto=format&fit=crop",
+                ],
+                "Fashion & Sneakers": [
+                    "https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=600&auto=format&fit=crop",
+                    "https://images.unsplash.com/photo-1595950653106-6c9ebd614d3a?w=600&auto=format&fit=crop",
+                ],
+                "Cameras & Gaming": [
+                    "https://images.unsplash.com/photo-1606813907291-d86efa9b94db?w=600&auto=format&fit=crop",
+                    "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=600&auto=format&fit=crop",
+                ],
+            }
+            img_pool = cat_images_map.get(category, ["https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop"])
+            placeholder_img = img_pool[hash(sku_id) % len(img_pool)]
 
             cursor.execute("""
             INSERT INTO products (

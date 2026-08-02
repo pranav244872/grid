@@ -1,6 +1,5 @@
 import os
 import sys
-import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -11,16 +10,9 @@ if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 from agents.pipeline import MultiAgentPipeline
 
-# Shared feedback log location: anchored to the repository data/processed/
-# (identical resolution to agents/pipeline.py so /api/feedback always finds it)
-PROJECT_ROOT = os.path.abspath(os.path.join(BASE_DIR, ".."))
-LOGS_DIR = os.getenv("LOGS_DIR", os.path.join(PROJECT_ROOT, "data", "processed"))
-FEEDBACK_LOG_CSV = os.path.join(LOGS_DIR, "feedback_logs.csv")
-os.makedirs(LOGS_DIR, exist_ok=True)
-
 app = FastAPI(
     title="Flipkart GRiD 8.0 — Cart Abandonment Decision Microservice",
-    description="Isolated microservice for real-time risk prediction, root cause inference, Gemini explanation, and feedback logging.",
+    description="Isolated microservice for real-time risk prediction, root cause inference, Gemini explanation.",
     version="1.0.0"
 )
 
@@ -51,10 +43,18 @@ class SessionInput(BaseModel):
     search_click_count: int = Field(default=1, ge=0)
     avg_price_bucket: float = Field(default=8.0, ge=1.0, le=10.0)
     max_price_bucket: float = Field(default=9.0, ge=1.0, le=10.0)
-
-class FeedbackInput(BaseModel):
-    session_id_hash: str
-    user_response: str = Field(..., description="Values: 'clicked', 'ignored', 'converted', 'dismissed'")
+    # Tier 2 switch: False runs Model A+B only (sub-10ms, no LLM/SHAP) — used by the
+    # storefront on every event recompute; True adds SHAP + Gemini copy + translation.
+    full_explain: bool = Field(default=True)
+    # Gate feedback_logs writes: Tier 1 churn must never pollute decision logs.
+    log_interaction: bool = Field(default=True)
+    # Optional catalog context (title/price/emi/shipping/reviews) supplied by the
+    # storefront for product-grounded customer copy. Never used for scoring.
+    product_context: dict | None = Field(default=None)
+    # Live-interaction knob: lowers the at_risk threshold (0.70) so a live demo
+    # visibly reacts. Reported metrics keep the honest Youden's J threshold —
+    # this only gates what the UI shows, not what the model reports.
+    demo_mode: bool = Field(default=True)
 
 # --- Endpoints ---
 
@@ -73,69 +73,44 @@ def evaluate_session(session: SessionInput):
     """
     Core Evaluation Endpoint:
     Takes live session features -> runs Multi-Agent pipeline -> returns decision JSON.
+
+    full_explain is always True: the storefront decides once per epoch, so the
+    single call runs Model A + B + SHAP + Gemini copy; pipeline never writes a
+    feedback CSV (storefront records responses locally).
     """
     try:
         raw_dict = session.model_dump()
-        result = pipeline.run(raw_dict, translate_hi=True)
+        result = pipeline.run(
+            raw_dict,
+            demo_mode=session.demo_mode,
+            full_explain=True,
+            log_interaction=False,
+        )
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.post("/api/feedback")
-def record_feedback(feedback: FeedbackInput):
-    """
-    Feedback Endpoint:
-    Updates user response in feedback_logs.csv to track intervention effectiveness.
-    """
-    if not os.path.exists(FEEDBACK_LOG_CSV):
-        raise HTTPException(status_code=404, detail="No feedback log file found.")
+class AdminExplainRequest(BaseModel):
+    session: dict  # {"session_id_hash", risk proba, cause, conf, shap, engineered dict…}
+    product_context: dict | None = None
 
+@app.post("/api/explain_admin")
+def explain_admin(req: AdminExplainRequest):
+    """On-demand Gemini analyst explanation of a previously evaluated session.
+    Only invoked from the storefront admin panel when an operator drills in —
+    NOT used for user-facing copy; that path is always static templates."""
     try:
-        df_logs = pd.read_csv(FEEDBACK_LOG_CSV)
-        mask = df_logs["session_id_hash"] == feedback.session_id_hash
-        
-        if not mask.any():
-            new_row = {
-                "timestamp": pd.Timestamp.now().strftime("%Y-%m-%d %H:%M:%S"),
-                "session_id_hash": feedback.session_id_hash,
-                "abandonment_probability": 0.0,
-                "root_cause_id": "UNKNOWN",
-                "recommended_intervention": "UNKNOWN",
-                "guardrail_applied": False,
-                "user_response": feedback.user_response
-            }
-            df_logs = pd.concat([df_logs, pd.DataFrame([new_row])], ignore_index=True)
-        else:
-            df_logs.loc[mask, "user_response"] = feedback.user_response
-
-        df_logs.to_csv(FEEDBACK_LOG_CSV, index=False)
-        return {
-            "status": "success",
-            "message": f"Recorded feedback '{feedback.user_response}' for session '{feedback.session_id_hash}'"
-        }
+        session = req.session
+        session.setdefault("product_context", req.product_context or {})
+        out = pipeline.explain_session_for_admin(session)
+        if out is None:
+            # Gemini unavailable → deterministic analyst narrative.
+            cause_id = session.get("root_cause_id", "RC_GENERIC")
+            return {"explanation": pipeline._admin_explanation(session, cause_id), "source": "deterministic"}
+        text, src = out
+        return {"explanation": text, "source": src}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-
-@app.get("/api/analytics_summary")
-def get_analytics_summary():
-    """Analytics Endpoint: Aggregates metrics for the Admin View Dashboard."""
-    if not os.path.exists(FEEDBACK_LOG_CSV):
-        return {"total_evaluations": 0, "interventions_clicked": 0, "click_through_rate": "0.0%", "root_cause_breakdown": {}}
-
-    df_logs = pd.read_csv(FEEDBACK_LOG_CSV)
-    total = len(df_logs)
-    clicked = len(df_logs[df_logs["user_response"].isin(["clicked", "converted"])])
-    ctr = (clicked / total * 100) if total > 0 else 0.0
-
-    cause_counts = df_logs["root_cause_id"].value_counts().to_dict()
-
-    return {
-        "total_evaluations": total,
-        "interventions_clicked": clicked,
-        "click_through_rate": f"{ctr:.1f}%",
-        "guardrails_applied_count": int(df_logs["guardrail_applied"].sum()),
-        "root_cause_breakdown": cause_counts
-    }
 
 if __name__ == "__main__":
     import uvicorn
