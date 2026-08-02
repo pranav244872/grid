@@ -15,7 +15,7 @@ import AdminSessionDetail from "./pages/admin/SessionDetail";
 import AdminInterventions from "./pages/admin/Interventions";
 import AdminUsers from "./pages/admin/Users";
 import AdminUserDetail from "./pages/admin/UserDetail";
-import { SessionProvider } from "./components/SessionState";
+import { SessionProvider, useSession } from "./components/SessionState";
 import InterventionPanel from "./components/InterventionPanel";
 
 /* ── Shared cart count context ── */
@@ -53,11 +53,43 @@ function RequireAdmin({ children }) {
 function GlobalInterventionToast() {
   const u = getUser();
   const loc = useLocation();
-  // Don't show intervention toasts on login/register/admin pages
-  if (!u || u.role === "admin" || loc.pathname === "/login" || loc.pathname === "/register" || loc.pathname.startsWith("/admin")) {
+  // Don't show intervention toasts on login/register/admin pages;
+  // the Cart page embeds its own InterventionPanel inline, so skip the global one there too.
+  if (!u || u.role === "admin" || loc.pathname === "/login" || loc.pathname === "/register" || loc.pathname.startsWith("/admin") || loc.pathname === "/cart") {
     return null;
   }
   return <InterventionPanel />;
+}
+
+/* ── Hidden reset shortcut: Shift+R resets the session (scenario switch) ── */
+function GlobalResetShortcut() {
+  const { refresh } = useSession();
+  const { refresh: refreshCart } = useCart();
+  const loc = useLocation();
+
+  useEffect(() => {
+    const onKey = async (e) => {
+      if (e.key !== "R" || !e.shiftKey) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!getToken()) return;
+      if (loc.pathname === "/login" || loc.pathname === "/register" || loc.pathname.startsWith("/admin")) return;
+      e.preventDefault();
+      try {
+        await api("/cart/reset", { method: "POST" });
+        console.log(
+          "%c[CartFlip]%c 🔄 Session reset (Shift+R) — epoch re-armed, intervention cleared.",
+          "background: #f59e0b; color: #fff; font-weight: bold; padding: 3px 8px; border-radius: 4px;",
+          "color: #b45309; font-weight: 600;"
+        );
+      } catch { /* fail-open */ }
+      refreshCart();
+      refresh();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [refresh, refreshCart, loc.pathname]);
+
+  return null;
 }
 
 /* ── Global Nav with search, categories, cart badge ── */
@@ -298,6 +330,7 @@ export default function App() {
           <Nav />
           <OfferStrip />
           <GlobalInterventionToast />
+          <GlobalResetShortcut />
           <GlobalSidebarRail />
           <Routes>
             <Route path="/login" element={<Login />} />

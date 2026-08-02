@@ -37,7 +37,7 @@ All six root causes reproduce deterministically (`decision_source=model`), both 
 
 ### 3.1 Retrained models
 - Sessions re-tagged: **214,684** (strict 120s post-add windows, purchases excluded).
-- Root-cause distribution (abandoned windows): `RC_PRICE` 39.6% · `RC_COMPARISON` 27.9% · `RC_LOW_INTENT` 15.1% · `RC_GENERIC` 8.9% · `RC_DELIVERY` 7.7% · `RC_QUALITY` 0.8%.
+- Root-cause distribution (abandoned windows, post-v2.1 retrain — bare search no longer counts as comparison): `RC_PRICE` 40.6% · `RC_COMPARISON` 25.2% · `RC_LOW_INTENT` 15.1% · `RC_GENERIC` 9.7% · `RC_DELIVERY` 8.6% · `RC_QUALITY` 0.8%.
 - Tagger self-consistency: **1.0000** agreement, 0 mismatches; pure bucket≥8 windows → `RC_PRICE` 1.00; bucket<8 quality → `RC_QUALITY` 1.00; bucket≤5 delivery → 0.9577 (spill is quality-precedes-delivery, correct per priority).
 - **Model A** (abandonment): ROC-AUC **0.7056**, Youden's J threshold **0.7889**, balanced accuracy 65.4%, organic specificity 71.75%, high-risk sensitivity 59.07%.
 - **Model B** (root cause): held-out accuracy / macro-F1 **1.00** (13,338 RC_PRICE support).
@@ -55,7 +55,8 @@ All six root causes reproduce deterministically (`decision_source=model`), both 
 | A | add PS5, then remove it | `RC_PRICE`, specific, conf=1.00, ~1.7s | `model` |
 | B | add ₹799 book, click Delivery Learn-More | `RC_DELIVERY`, conf `None`, ~0.3s | `deterministic_override` |
 | C | add book → wait 50s → view PDP once → wait to 120s window-close | `RC_DELIVERY`, conf 0.997 | `model` |
-| D | add book → search `atomic` | `RC_COMPARISON`, conf 0.85 | `model` |
+| D | add book → open same-category recommended card (`SKU-BOK-001`) | `RC_COMPARISON`, conf 0.85 | `model` |
+| D2 | add book → search `playstation` only | no eval, `state=none` (bare search must stay quiet) | — |
 | E | reset | state `none`, headline cleared | — |
 
 ## 4. Demo Reproduction — Step-by-Step for Every Scenario
@@ -143,12 +144,14 @@ Expected: `RC_DELIVERY`, source `model`, conf **0.9965**, trigger `window_close`
 
 ---
 
-### Demo 6 — RC_COMPARISON (search-driven)
+### Demo 6 — RC_COMPARISON (similar-product click)
+
+> A bare search does **not** trigger the comparison widget — the engine only fires RC_COMPARISON when the customer actually opens a second product in the *same* category (recommended/similar card click).
 
 1. Add a book (`SKU-BOK-002`).
-2. `POST /search` query `atomic` (mind: API field is `query`, not `q`).
-3. click a search result.
-Expected: `RC_COMPARISON`, source `model`, conf ~0.85, side-by-side widget.
+2. Click a **recommended / similar** card on the PDP (e.g. `SKU-BOK-001` — same "Books & Stationery" category).
+3. Expected: `RC_COMPARISON`, source `model`, conf ~0.85, side-by-side widget.
+4. Negative check: search `playstation` (another category) → no widget appears; session stays quiet (`state=none`).
 
 ---
 
@@ -176,9 +179,9 @@ Expected: copy "Need a bit more time? We'll save this for later", source `model`
 
 ---
 
-### Demo 10 — Reset lifecycle (judge's re-run button)
+### Demo 10 — Reset lifecycle (judge's re-run button → hidden shortcut)
 
-1. After any intervention, press `/cart/reset`.
+1. After any intervention, press **Shift+R** anywhere in the shop (hidden shortcut; the old visible button is gone) or call `/api/cart/reset`.
 2. Expected: `state=none`, headline empty, WS pushes cleared toast to any open tab; a re-add re-arms a fresh 120s window (fresh `cart_epoch`).
 
 ---
@@ -219,10 +222,12 @@ cd storefront && docker compose up -d --build
 - Evaluation completes before the WS push; read DB/log after the state settles.
 - A `remove` that empties the cart **still evaluates** (it's decisive) — good for fast PRICE demo, don't be surprised.
 - Send the search body key as `query` (API), not `q`.
+- A bare search never triggers the comparison widget — only opening a same-category product does (intentional since v2.1; keeps the demo natural).
+- The intervention panel renders only once per page — the Cart page embeds it inline and the global toast is suppressed there (no double widget).
 - Both `decision_source` columns are added via guarded `ALTER TABLE` at boot — an existing seeded DB picks it up without migration scripts.
 
 ---
 
 ## 8. Full runbook checkmark recap
 
-1. ✅ Guarded backup → `backup_working/` (5 files) · 2. ✅ P4 retrain + agreement 1.0000 · 3. ✅ containers rebuilt · 4. ✅ auto-verification 4/4 · 5. ✅ 6-cause reproducibility all `model` · 6. ✅ both overrides honest (`deterministic_override`, risk real / conf None) · 7. ✅ admin chips + API expose source · 8. ✅ reset smoke clean · search-guard (empty cart does not eval) · timed dry-runs ×2 **ALL PASS**
+1. ✅ Guarded backup → `backup_working/` (5 files) · 2. ✅ P4 retrain + agreement 1.0000 · 3. ✅ containers rebuilt · 4. ✅ auto-verification 4/4 · 5. ✅ 6-cause reproducibility all `model` · 6. ✅ both overrides honest (`deterministic_override`, risk real / conf None) · 7. ✅ admin chips + API expose source · 8. ✅ reset smoke clean · search-guard (empty cart does not eval) · timed dry-runs ×2 **ALL PASS** · 9. ✅ v2.1: search-only gate removed + Model B retrain (distro above) · 10. ✅ global toast suppressed on Cart page (single widget) · 11. ✅ Shift+R hidden reset shortcut

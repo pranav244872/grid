@@ -37,9 +37,11 @@ def assign_root_cause(row):
     if removes >= 1:
         return "RC_PRICE", "Price Sensitivity", "Price-drop notification & EMI suggestion"
 
-    # Priority 2: Active Comparison Shopping (viewed >= 2 SIMILAR products, or search)
+    # Priority 2: Active Comparison Shopping (viewed >= 2 SIMILAR products — i.e. more
+    # distinct products than categories). A bare search with no same-category browsing
+    # is NOT comparison shopping.
     is_similar_skus = (unique_skus >= 2 and (unique_skus > unique_categories))
-    if search_count >= 1 or is_similar_skus:
+    if is_similar_skus:
         return "RC_COMPARISON", "Comparison Shopping", "Product comparison widget & key feature highlight"
 
     # Priority 3: High-ticket item (bucket >= 8) -> price friction dominates

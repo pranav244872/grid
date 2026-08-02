@@ -2,7 +2,6 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, fmtINR } from "../api";
 import { useCart } from "../main";
-import { useSession } from "../components/SessionState";
 import InterventionPanel from "../components/InterventionPanel";
 
 const FALLBACK_PRODUCT_IMG = "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop";
@@ -58,7 +57,6 @@ export default function Cart() {
   const [error, setError] = useState("");
   const [anchorProduct, setAnchorProduct] = useState(null);
   const { refresh: refreshCart } = useCart();
-  const { refresh: refreshSession } = useSession();
 
   const load = async () => {
     try {
@@ -92,11 +90,6 @@ export default function Cart() {
     } catch (e) {
       setError(e.message);
     }
-  };
-  const reset = async () => {
-    await api("/cart/reset", { method: "POST" }).catch(() => {});
-    load();
-    refreshSession();
   };
 
   if (orderId) {
@@ -199,7 +192,6 @@ export default function Cart() {
                 <span>Place Order</span>
                 <span className="icon">arrow_forward</span>
               </button>
-              <button className="ct-btn-quiet" onClick={reset}>Reset Session</button>
             </div>
           </aside>
         </div>

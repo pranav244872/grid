@@ -323,9 +323,11 @@ def _evaluate(session_id: str, trigger: str, user_id: int,
             return
 
         # Decisive triggers evaluate immediately. Non-decisive triggers (like product_detail_view
-        # or search) also evaluate immediately if active comparison (unique_skus >= 3 or search_count >= 1)
-        # or quality scrutiny (detail_views >= 2 and duration >= 15) thresholds are met.
-        is_comparison_signal = (feats.get("unique_skus_viewed", 0) > feats.get("unique_categories_viewed", 1)) or feats.get("search_count", 0) >= 1
+        # or search) also evaluate immediately if active comparison (viewing more distinct products
+        # than categories — i.e. browsing within the same category) or quality scrutiny
+        # (detail_views >= 2 and duration >= 15) thresholds are met. A bare search with no
+        # same-category browsing is NOT a comparison signal.
+        is_comparison_signal = feats.get("unique_skus_viewed", 0) > feats.get("unique_categories_viewed", 1)
         is_quality_signal = feats.get("detail_views", 0) >= 2 and feats.get("session_duration_sec", 0) >= 15
         
         if trigger not in DECISIVE_TRIGGERS and not (is_comparison_signal or is_quality_signal):

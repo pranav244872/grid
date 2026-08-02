@@ -16,6 +16,18 @@ def db_trail_last():
     except ValueError:
         return {"ev": None, "iv": None}
 
+def db_max_eval_id():
+    code = ("import sqlite3, json\n"
+            "conn=sqlite3.connect('/app/data/catalog.db')\n"
+            "e=conn.execute('SELECT COALESCE(MAX(id),0) AS m FROM evaluation_log').fetchone()\n"
+            "print(json.dumps({'max': e['m']}))")
+    out = subprocess.run(["docker", "exec", "-i", "cartflip_storefront", "python3", "-"],
+                         input=code, capture_output=True, text=True, timeout=20)
+    try:
+        return json.loads(out.stdout.strip())["max"]
+    except ValueError:
+        return -1
+
 def wait_state(c, timeout=30):
     d = None
     for _ in range(int(timeout / 0.5)):
@@ -80,15 +92,28 @@ def run(pass_no):
     phase("C) DELIVERY native (spread 50s + idle to 120s close)", ok,
           f"state={d.get('state')} ev_cause={tr.get('ev',{}).get('root_cause_id')} src={tr.get('ev',{}).get('decision_source')} conf={tr.get('ev',{}).get('confidence')}")
 
-    # D) comparison native: add book, search once
+    # D) comparison native: add book, open a same-category product (recommended/similar card click)
     reset(c)
     c.post(f"{BASE}/cart/add", json={"sku_id": "SKU-BOK-002"})
-    c.post(f"{BASE}/search", json={"query": "atomic"})
+    time.sleep(0.4)
+    c.get(f"{BASE}/products/SKU-BOK-001")
     d = wait_state(c, timeout=15)
     tr = db_trail_last()
     ok = (tr["ev"] and tr["ev"]["root_cause_id"] == "RC_COMPARISON" and tr["ev"]["decision_source"] == "model")
-    phase("D) COMPARISON native (search)", ok,
+    phase("D) COMPARISON native (similar-product click)", ok,
           f"state={d.get('state')} cause={tr.get('ev',{}).get('root_cause_id')} src={tr.get('ev',{}).get('decision_source')} conf={tr.get('ev',{}).get('confidence')}")
+
+    # D2) negative: a bare search must NOT trigger the comparison widget
+    reset(c)
+    c.post(f"{BASE}/cart/add", json={"sku_id": "SKU-BOK-002"})
+    baseline_id = db_max_eval_id()
+    c.post(f"{BASE}/search", json={"query": "playstation"})
+    time.sleep(6)
+    d = wait_state(c, timeout=5)
+    new_max = db_max_eval_id()
+    ok = (d.get("state") == "none" and new_max == baseline_id)
+    phase("D2) search alone stays quiet (no comparison)", ok,
+          f"state={d.get('state')} new_evals={new_max - baseline_id}")
 
     # E) reset lifecycle clean
     reset(c)
