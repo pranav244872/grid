@@ -4,9 +4,8 @@ import numpy as np
 import joblib
 from sklearn.model_selection import train_test_split
 from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
-from sklearn.inspection import permutation_importance
 from sklearn.metrics import (
-    roc_auc_score, roc_curve, accuracy_score, 
+    roc_auc_score, roc_curve,
     balanced_accuracy_score, confusion_matrix, classification_report
 )
 
@@ -24,12 +23,6 @@ def train_and_evaluate_advanced():
     df = pd.read_csv(INPUT_CSV)
     print(f"Shape: {df.shape}")
     print(f"Base abandonment rate: {df['is_abandoned'].mean():.4f}")
-
-    base_features = [
-        'session_duration_sec', 'total_product_actions', 'detail_views',
-        'remove_from_cart_count', 'unique_skus_viewed', 'search_count',
-        'search_click_count', 'avg_price_bucket', 'max_price_bucket'
-    ]
 
     # ─── ADVANCED FEATURE ENGINEERING VIA SHARED MODULE ───
     from features.feature_builder import compute_features_vectorized, FEATURE_NAMES

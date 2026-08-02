@@ -64,7 +64,6 @@ def top_shap_drivers(raw_session: dict, top_k: int = 3) -> str | None:
     or None on any failure (never breaks the pipeline)."""
     try:
         _ensure_loaded()
-        import shap
         from features.feature_builder import compute_features_dict
         feat = compute_features_dict(raw_session)
         x_row = pd.DataFrame([feat])[_feature_names]

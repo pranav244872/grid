@@ -8,7 +8,6 @@ Ultra-fast vectorized extraction of real-time / truncated session features up to
 import os
 import time
 import pandas as pd
-import numpy as np
 
 RAW_TRAIN = os.path.join("data", "raw", "train")
 PROCESSED_DIR = os.path.join("data", "processed")
@@ -74,7 +73,7 @@ def extract_truncated_sessions():
         if not truncated.empty:
             aggregated_browsing_chunks.append(truncated)
 
-    print(f"Concatenating truncated browsing event logs...")
+    print("Concatenating truncated browsing event logs...")
     all_truncated_browsing = pd.concat(aggregated_browsing_chunks, ignore_index=True)
     print(f"Pass 2 done in {time.time()-t0:.1f}s — Total truncated browsing events: {len(all_truncated_browsing):,}")
 

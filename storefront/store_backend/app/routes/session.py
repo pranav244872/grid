@@ -1,10 +1,9 @@
 import json
-import time
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app import auth, db, decision
+from app import auth, db
 
 router = APIRouter(prefix="/session", tags=["session"])
 

@@ -8,7 +8,6 @@ Run:  .venv/bin/python training/agents/test_live_endpoint.py
 Requires: cartflip_ai_microservice container healthy.
 """
 
-import json
 import requests
 
 BASE = "http://localhost:8000/api/evaluate_session"

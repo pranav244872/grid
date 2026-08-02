@@ -1,6 +1,5 @@
 import os
 import pandas as pd
-import numpy as np
 
 PROCESSED_DIR = os.path.join("data", "processed")
 INPUT_CSV = os.path.join(PROCESSED_DIR, "active_cart_sessions.csv")

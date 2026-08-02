@@ -29,7 +29,6 @@ def assign_root_cause(row):
     max_price = row['max_price_bucket'] if pd.notna(row['max_price_bucket']) else 7.0
     search_count = row['search_count']
     total_actions = row.get('total_product_actions', 0)
-    same_category_ratio = row['same_category_ratio']
 
     unique_categories = row['unique_categories_viewed'] if 'unique_categories_viewed' in row else 1
 

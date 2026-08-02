@@ -4,7 +4,6 @@ Ensures 100% mathematical parity between training (pandas vectorized) and live s
 """
 
 import pandas as pd
-import numpy as np
 
 BASE_FEATURES = [
     'session_duration_sec', 'total_product_actions', 'detail_views',

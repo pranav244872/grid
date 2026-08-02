@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, fmtINR } from "../api";
-import { useCart } from "../main";
+import { useCart } from "../components/CartProvider";
 import InterventionPanel from "../components/InterventionPanel";
 
 const FALLBACK_PRODUCT_IMG = "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop";

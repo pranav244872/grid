@@ -4,7 +4,7 @@ judge_account) and their session/cart/order data."""
 
 import os
 import sqlite3
-import uuid
+import sys
 
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__)))
 DB_PATH = os.getenv("STORE_DB_PATH", os.path.join(BASE_DIR, "data", "catalog.db"))
@@ -93,12 +93,16 @@ def empty_all_carts(conn):
 
 
 def main():
+    fresh = "--fresh" in sys.argv[1:]
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     try:
         purge_demo_users(conn)
         seed_users(conn)
-        empty_all_carts(conn)
+        if fresh:
+            empty_all_carts(conn)
+        else:
+            print("  preserved all carts, session state, and evaluation data")
         conn.commit()
     finally:
         conn.close()

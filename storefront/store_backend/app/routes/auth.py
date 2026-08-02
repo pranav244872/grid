@@ -1,6 +1,5 @@
 import uuid
 
-import bcrypt
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
@@ -80,3 +79,31 @@ def login(req: LoginRequest):
         conn.close()
     return {"token": auth.create_token(row["id"], row["role"]),
             "username": row["username"], "role": row["role"], "session_id": session_id}
+
+
+@router.post("/logout")
+def logout(user: dict = Depends(auth.get_current_user)):
+    """Ends the current browsing session deterministically: open interventions
+    resolve to 'ignored', the active decision is cleared, and in-memory epoch
+    timers/closure flags are dropped. Idempotent — safe to call repeatedly.
+    The next login rotates to a fresh session_id via _new_browsing_session."""
+    user_id = user["user_id"]
+    conn = db.get_conn()
+    try:
+        row = conn.execute(
+            "SELECT session_id FROM user_state WHERE user_id = ?", (user_id,),
+        ).fetchone()
+        session_id = row["session_id"] if row else None
+        if session_id:
+            conn.execute(
+                "UPDATE intervention_log SET user_response = 'ignored' "
+                "WHERE session_id = ? AND user_response IS NULL",
+                (session_id,),
+            )
+            conn.execute("DELETE FROM current_decision WHERE session_id = ?", (session_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    if session_id:
+        decision.reset_session(user_id, session_id)
+    return {"status": "ok"}

@@ -19,7 +19,6 @@ Usage:
 """
 
 import os
-import sys
 import json
 import argparse
 import numpy as np

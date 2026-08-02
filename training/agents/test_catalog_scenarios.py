@@ -18,7 +18,6 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from agents.pipeline import MultiAgentPipeline
-from features.feature_builder import compute_features_dict
 
 def get_product_by_sku(sku_id: str):
     db_path = os.path.join(PROJECT_ROOT, "data/catalog.db")

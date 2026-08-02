@@ -9,6 +9,7 @@ services:
     environment:
       - AI_BASE_URL=${AI_BASE_URL:-http://cartflip_ai_microservice:8000}
       - STORE_DB_PATH=/app/data/catalog.db
+      - JWT_SECRET=cartflip-storefront-jwt-secret-2026-pinned
     restart: unless-stopped
     volumes:
       - storefront_data:/app/data

@@ -1,4 +1,3 @@
-import React from "react";
 import { useSession } from "./SessionState";
 import { EmiWidget, ComparisonWidget, DeliveryWidget, ReviewWidget, NudgeWidget, GenericWidget } from "./Widgets";
 

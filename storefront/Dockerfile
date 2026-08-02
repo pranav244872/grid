@@ -15,5 +15,7 @@ COPY store_backend/data ./catalog_seed
 COPY --from=frontend-build /app/store_backend/static ./static
 ENV AI_BASE_URL=http://cartflip_ai_microservice:8000
 ENV STORE_DB_PATH=/app/data/catalog.db
+COPY entrypoint.sh ./entrypoint.sh
+RUN chmod +x ./entrypoint.sh
 EXPOSE 5000
-CMD ["sh", "-c", "mkdir -p /app/data; cp /app/catalog_seed/catalog.db /app/data/catalog.db; python seed.py && uvicorn app.main:app --host 0.0.0.0 --port 5000"]
+CMD ["sh", "entrypoint.sh"]

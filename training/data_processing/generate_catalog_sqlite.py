@@ -10,7 +10,6 @@ Populates SQLite tables: 'products', 'users', and 'orders'.
 import os
 import json
 import sqlite3
-import random
 
 def calculate_price_bucket(price_inr: float) -> int:
     """
@@ -307,12 +306,12 @@ def generate_catalog():
     conn.commit()
     conn.close()
 
-    print(f"\n======================================================================")
-    print(f"STAGE 1 CATALOG DB CREATED SUCCESSFULLY!")
+    print("\n======================================================================")
+    print("STAGE 1 CATALOG DB CREATED SUCCESSFULLY!")
     print(f"Database Path : {db_path}")
     print(f"Total SKUs    : {total_inserted} across 10 balanced categories")
     print(f"Users Created : {len(users_data)} (customer & admin demo accounts)")
-    print(f"======================================================================\n")
+    print("======================================================================\n")
 
 if __name__ == "__main__":
     generate_catalog()

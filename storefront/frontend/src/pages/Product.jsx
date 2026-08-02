@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { api, fmtINR } from "../api";
-import { useCart } from "../main";
+import { useCart } from "../components/CartProvider";
 
 function Stars({ rating, size = 13 }) {
   const stars = [];
