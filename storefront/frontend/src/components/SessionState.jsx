@@ -9,8 +9,6 @@ const SessionCtx = createContext({
   dismissToast: () => {},
   interact: () => {},
   dismiss: () => {},
-  priceAlert: null,
-  clearPriceAlert: () => {},
   paymentOpen: false,
   openPayment: () => {},
   closePayment: () => {},
@@ -31,7 +29,6 @@ export function SessionProvider({ children }) {
   const [toasts, setToasts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [authed, setAuthed] = useState(() => !!getToken());
-  const [priceAlert, setPriceAlert] = useState(null);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [delivery, setDelivery] = useState(null); // { sku, title }
   const [removeModal, setRemoveModal] = useState(null); // { payload, onResolved }
@@ -189,17 +186,6 @@ export function SessionProvider({ children }) {
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
-        // Non-decision payloads: price alerts fired by the background sweep or
-        // the admin demo trigger.
-        if (data.kind === "price_alert") {
-          console.log(
-            "%c[WS price_alert]%c " + data.title + " now ₹" + data.new_price_inr,
-            "background: #f59e0b; color: #fff; font-weight: bold; padding: 2px 6px; border-radius: 4px;",
-            "color: #b45309;"
-          );
-          setPriceAlert(data);
-          return;
-        }
         console.log(
           `%c[WS]%c message: state=${data?.state}, cause=${data?.root_cause_id}, iv=${data?.intervention_id}`,
           "background: #5433eb; color: #fff; font-weight: bold; padding: 2px 6px; border-radius: 4px;",
@@ -235,8 +221,6 @@ export function SessionProvider({ children }) {
         dismissToast,
         interact,
         dismiss,
-        priceAlert,
-        clearPriceAlert: () => setPriceAlert(null),
         paymentOpen,
         openPayment: () => setPaymentOpen(true),
         closePayment: () => setPaymentOpen(false),

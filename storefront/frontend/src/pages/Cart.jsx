@@ -216,8 +216,8 @@ export default function Cart() {
               <div className="ct-trust-item">
                 <span className="icon ct-trust-icon">local_shipping</span>
                 <div>
-                  <div className="ct-trust-head">Free Express Shipping</div>
-                  <div className="ct-trust-sub">Insured &amp; Tracked Delivery</div>
+                  <div className="ct-trust-head">Express Delivery</div>
+                  <div className="ct-trust-sub">Insured &amp; Tracked — free with today's offer</div>
                 </div>
               </div>
               <div className="ct-trust-item">
@@ -233,10 +233,27 @@ export default function Cart() {
           <aside className="ct-side">
             <InterventionPanel cart={cart} product={anchorProduct} onOpenChat={openChat}
               onOpenDelivery={openDelivery} onRetryPayment={() => setPayOpen(true)} />
+            {cart.delivery_waived && (
+              <div className="ct-waiver-strip">
+                <span className="icon">local_shipping</span>
+                <div>
+                  <div className="ct-waiver-head">Free delivery on this order — today only</div>
+                  <div className="ct-waiver-sub">Add more to your cart, it stays free. Valid till midnight.</div>
+                </div>
+              </div>
+            )}
             <div className="ct-summary">
               <h3>Order Summary</h3>
-              <div className="ct-sum-row"><span>Subtotal ({cart.count} items)</span><span>{fmtINR(cartTotal(cart))}</span></div>
-              <div className="ct-sum-row"><span>Delivery</span><span className="ct-free">FREE</span></div>
+              <div className="ct-sum-row"><span>Subtotal ({cart.count} item{cart.count !== 1 ? "s" : ""})</span><span>{fmtINR(cart.item_total ?? cart.subtotal)}</span></div>
+              <div className="ct-sum-row"><span>GST (18%)</span><span>{fmtINR(cart.tax_amount)}</span></div>
+              <div className="ct-sum-row">
+                <span>Delivery</span>
+                {cart.delivery_waived ? (
+                  <span className="ct-free"><span className="ct-free-strike">{fmtINR(Math.floor((cart.subtotal || 0) * 0.1 + 0.5))}</span> FREE</span>
+                ) : (
+                  <span>{fmtINR(cart.delivery_fee)}</span>
+                )}
+              </div>
               {cart.items.some((i) => i.emi_enabled === 1) && (
                 <div className="ct-sum-row ct-sum-emi">
                   <span>EMI plan</span>
@@ -244,7 +261,7 @@ export default function Cart() {
                 </div>
               )}
               <div className="ct-sum-divider" />
-              <div className="ct-sum-total"><span>Total</span><span>{fmtINR(cartTotal(cart))}</span></div>
+              <div className="ct-sum-total"><span>Total</span><span>{fmtINR(cart.total ?? cartTotal(cart))}</span></div>
 
               {error && <div className="ct-error">{error}</div>}
               <button className="ct-btn-cta ct-btn-block" disabled={cart.count === 0} onClick={() => setPayOpen(true)}>

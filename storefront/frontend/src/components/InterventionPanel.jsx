@@ -1,6 +1,6 @@
 import { useSession } from "./SessionState";
 import {
-  EmiWidget, ComparisonWidget, DeliveryWidget, ReviewWidget, NudgeWidget,
+  EmiWidget, FreeDeliveryWidget, ComparisonWidget, DeliveryWidget, ReviewWidget, NudgeWidget,
   GenericWidget, PaymentWidget,
 } from "./widgets";
 
@@ -14,6 +14,7 @@ function widgetFor(t, ctx) {
     onDismiss: () => ctx.dismiss(t.intervention_id),
     onInteract: (action, payload) => ctx.interact(t.intervention_id, action, payload),
     product: ctx.product || t.anchor_product,
+    anchorProduct: t.anchor_product,
     onOpenChat: ctx.onOpenChat,
     onOpenDelivery: ctx.onOpenDelivery,
     onRetry: ctx.onRetryPayment,
@@ -24,6 +25,12 @@ function widgetFor(t, ctx) {
   if (t.state === "guardrail_default") return <NudgeWidget {...props} />;
   switch (t.root_cause_id) {
     case "RC_PRICE":
+      // Two distinct widgets — the offer matrix decides which one:
+      // free_delivery (multi-item / non-EMI / already-waived) vs emi (single
+      // eligible item). Never the same component for both.
+      if (t.offer_type === "free_delivery") {
+        return <FreeDeliveryWidget offerExpiresAt={t.offer_expires_at} {...props} />;
+      }
       return <EmiWidget cart={ctx.cart} {...props} />;
     case "RC_COMPARISON": {
       const fallback = ctx.product?.similar_products || ctx.cart?.items?.[0]?.similar_products || [];

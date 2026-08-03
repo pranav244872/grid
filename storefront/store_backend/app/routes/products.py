@@ -111,8 +111,11 @@ def get_product(sku_id: str, user: dict = Depends(auth.get_current_user)):
 @router.post("/{sku_id}/heartbeat")
 def heartbeat(sku_id: str, user: dict = Depends(auth.get_current_user)):
     """Dwell beat while the user stays on this product page (frontend fires every
-    10s). Logs a real product_detail_view so Model B sees the same-SKU view count
-    climb, and registers the per-SKU dwell — decisive at >= 50s on ONE SKU."""
+    10s). Logs a real product_detail_view so the dwell taxonomy sees the same-SKU
+    view count climb, then triggers a beat-scope evaluation: P3 high-ticket
+    (~10s), P4 quality (~20s), the offers override, … No 50s decisive rule
+    anymore — EVERY beat evaluates; the taxonomy decides whether anything is
+    due at that dwell depth."""
     conn = db.get_conn()
     try:
         p = conn.execute("SELECT sku_id FROM products WHERE sku_id = ?", (sku_id,)).fetchone()
@@ -134,32 +137,26 @@ def heartbeat(sku_id: str, user: dict = Depends(auth.get_current_user)):
         from app import decision
         import logging
         log = logging.getLogger("decision")
-        decisive = decision.register_heartbeat(user["user_id"], session_id, sku_id, now)
+        decision.register_heartbeat(user["user_id"], session_id, sku_id, now)
         ep_status = decision.get_epoch_status(user["user_id"], session_id)
         dwell_ms = decision.heartbeat_dwell(session_id, sku_id)
         # Persist the beat itself so the admin timeline can show a "heartbeat"
-        # row (the toggle on the session page). Beat 5+ (decisive dwell) is
-        # tagged heartbeat_dwell; earlier beats stay a plain "heartbeat".
+        # row with the current dwell depth (all beats are tagged 'heartbeat';
+        # the evaluation trail lives in evaluation_log.trigger_event).
         conn.execute(
             "INSERT INTO session_events (session_id, user_id, event_type, sku_id, query, ts_epoch_ms) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (
-                session_id, user["user_id"],
-                "heartbeat_dwell" if decisive else "heartbeat",
-                sku_id,
-                f"dwell {dwell_ms/1000.0:.0f}s{' · fired decisive evaluation' if decisive else ''}",
-                now,
-            ),
+            "VALUES (?, ?, 'heartbeat', ?, ?, ?)",
+            (session_id, user["user_id"], sku_id, f"dwell {dwell_ms/1000.0:.0f}s", now),
         )
         conn.commit()
         log.info(
-            "[HB %s] sku=%s beat dwell=%.1fs decisive=%s epoch=%s closed=%s",
-            session_id[:12], sku_id, dwell_ms / 1000.0, decisive,
+            "[HB %s] sku=%s beat dwell=%.1fs epoch=%s closed=%s",
+            session_id[:12], sku_id, dwell_ms / 1000.0,
             ep_status.get("epoch"), ep_status.get("epoch_closed"),
         )
         return {
             "ok": True,
-            "evaluated": decisive,
+            "evaluated": True,
             "frozen": ep_status.get("frozen", False),
             "epoch": ep_status.get("epoch", 1),
             "epoch_closed": ep_status.get("epoch_closed", False),
@@ -174,7 +171,8 @@ def heartbeat(sku_id: str, user: dict = Depends(auth.get_current_user)):
 @router.post("/{sku_id}/view_offers")
 def view_offers(sku_id: str, user: dict = Depends(auth.get_current_user)):
     """Logs a view_offers event when user expands the Available Offers accordion.
-    Non-decisive — the heartbeat at 50s picks it up via post-model override."""
+    Non-decisive — the next beat/close evaluation picks it up via the offers
+    override (bucket >= 7 → deterministic RC_PRICE)."""
     conn = db.get_conn()
     try:
         row = conn.execute("SELECT session_id FROM user_state WHERE user_id = ?",
@@ -197,7 +195,7 @@ def view_offers(sku_id: str, user: dict = Depends(auth.get_current_user)):
 def eta_days_from(timeline: str | None) -> int:
     """Canonical ETA derivation from a shipping_timeline label — the ONE place
     delivery-day counts are computed, so the modal timeline, chat answers and
-    any ETA surface stay consistent (e.g. 'Free 1-Day Express Shipping' → 1)."""
+    any ETA surface stay consistent (e.g. '1-Day Express Shipping' → 1)."""
     import re as _re
     if not timeline:
         return 3

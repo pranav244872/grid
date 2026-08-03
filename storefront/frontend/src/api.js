@@ -120,15 +120,21 @@ export async function api(path, { method = "GET", body } = {}) {
 export const fmtINR = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");
 
 // Effective cart total derived from the line items, not the server's total.
-// EMI-enabled lines are priced at 1-of-3 instalments (emi_price_inr); a stale
-// backend that omits it cannot inflate the displayed total.
+// EMI lines are priced at 1-of-3 instalments (emi_price_inr); GST (18%) and
+// delivery (10%) are charged on the CATALOG subtotal — EMI is financing, not a
+// discount, so it must not shrink the tax base. Defensive mirror of the
+// backend's _cart_payload (incl. the delivery waiver).
+const HALF_UP = 0.5;
 export const cartTotal = (cart) => {
   if (!cart?.items?.length) return 0;
-  const sum = cart.items.reduce(
+  const itemTotal = cart.items.reduce(
     (s, i) => s + (i.emi_price_inr ?? i.price_inr) * i.qty,
     0
   );
-  return Math.round(sum * 100) / 100;
+  const catalog = cart.items.reduce((s, i) => s + i.price_inr * i.qty, 0);
+  const tax = Math.floor(catalog * 0.18 + HALF_UP);
+  const fee = cart.delivery_waived ? 0 : Math.floor(catalog * 0.1 + HALF_UP);
+  return Math.round((itemTotal + tax + fee) * 100) / 100;
 };
 
 export const respondToIntervention = (interventionId, response, action, payload) =>
@@ -163,7 +169,7 @@ export const removeCartItem = (skuId, skipEval) =>
 export const checkoutCart = (paymentMethod, simulateFailure) =>
   api("/cart/checkout", { method: "POST", body: { payment_method: paymentMethod, simulate_failure: simulateFailure } });
 
-export const setPriceAlert = (skuId, targetPriceInr) =>
-  api("/price_alerts", { method: "POST", body: { sku_id: skuId, target_price_inr: targetPriceInr } });
-
-export const getPriceAlerts = () => api("/price_alerts");
+// Claim the "Free delivery — today only" offer: grants the cart-wide waiver,
+// flips the intervention row to 'interacted' (action), and returns the new cart.
+export const waiveDelivery = (interventionId, action = "checkout_now") =>
+  api("/cart/waive_delivery", { method: "POST", body: { intervention_id: interventionId ?? null, action } });

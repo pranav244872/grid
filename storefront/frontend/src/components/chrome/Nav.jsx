@@ -45,7 +45,7 @@ export default function Nav() {
         </form>
       )}
       <div className="nav-links">
-        {isAuth && !isAdminPage && (
+        {isAuth && !isLoginPage && !isAdminPage && (
           <Link to="/cart" className={`nav-icon-btn ${loc.pathname === "/cart" ? "active" : ""}`} title="Shopping Cart">
             <span className="icon">shopping_cart</span>
             {count > 0 && <span className="cart-badge">{count}</span>}
@@ -56,7 +56,7 @@ export default function Nav() {
             <span className="icon">admin_panel_settings</span>
           </span>
         )}
-        {u && (
+        {u && !isLoginPage && (
           <div className="user-profile-badge" title={u.username}>
             <span className="user-greeting">Hi, {firstName}</span>
             <div className="user-avatar-icon">
@@ -64,7 +64,7 @@ export default function Nav() {
             </div>
           </div>
         )}
-        {u && (
+        {u && !isLoginPage && (
           <button
             className="nav-icon-btn logout-btn"
             title="Logout"

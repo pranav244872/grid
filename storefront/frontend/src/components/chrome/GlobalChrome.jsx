@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { api, fmtINR, getToken, getUser } from "../../api";
+import { api, getToken, getUser } from "../../api";
 import { useSession } from "../SessionState";
 import InterventionPanel from "../InterventionPanel";
 import ChatPanel from "../ChatPanel";
@@ -13,7 +13,7 @@ export default function GlobalChrome() {
   const u = getUser();
   const loc = useLocation();
   const nav = useNavigate();
-  const { priceAlert, clearPriceAlert, delivery, openDelivery, closeDelivery,
+  const { delivery, openDelivery, closeDelivery,
     removeModal, closeRemoveModal, removeLoading } = useSession();
   const [chat, setChat] = useState(null);
 
@@ -36,26 +36,6 @@ export default function GlobalChrome() {
       {canAssist && (
         <InterventionPanel onOpenChat={openChat} onRetryPayment={retryPayment}
           onOpenDelivery={openDelivery} />
-      )}
-      {canAssist && priceAlert && (
-        <div className="price-alert-toast">
-          <div className="widget-head">
-            <span className="widget-badge"><span className="icon">notifications</span><span>Price alert</span></span>
-            <button className="widget-close" onClick={clearPriceAlert} aria-label="Dismiss">×</button>
-          </div>
-          <div className="widget-headline">{priceAlert.title} just dropped!</div>
-          <div className="widget-body">
-            Now <strong>{fmtINR(priceAlert.new_price_inr)}</strong>
-            {priceAlert.target_price_inr
-              ? <> — your target was {fmtINR(priceAlert.target_price_inr)}</> : null}.
-          </div>
-          <div className="widget-cta-row">
-            <button className="widget-btn widget-btn-primary"
-              onClick={() => { clearPriceAlert(); nav(`/product/${priceAlert.sku_id}`); }}>
-              View product
-            </button>
-          </div>
-        </div>
       )}
       {chat && (
         <ChatPanel mode={chat.mode} skuId={chat.skuId} title={chat.title}

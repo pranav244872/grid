@@ -24,7 +24,7 @@ const SORTS = [
 
 const TRUST_ITEMS = [
   { icon: "verified_user", label: "100% Genuine", desc: "Authenticated from verified sellers" },
-  { icon: "local_shipping", label: "Free Delivery", desc: "On every order, no minimums" },
+  { icon: "local_shipping", label: "Express Delivery", desc: "Insured & tracked, right on time" },
   { icon: "autorenew", label: "Easy Returns", desc: "30-day hassle-free exchanges" },
   { icon: "lock", label: "Secure Payments", desc: "UPI, cards & COD protected" },
 ];
@@ -135,7 +135,7 @@ function HeroSection({ floatItems, totalCount }) {
         <span className="sh-stat-dot" aria-hidden="true" />
         <span>No-cost EMI</span>
         <span className="sh-stat-dot" aria-hidden="true" />
-        <span>Free delivery</span>
+        <span>Express delivery</span>
       </div>
     </header>
   );

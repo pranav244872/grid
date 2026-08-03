@@ -16,7 +16,7 @@ export default function OfferStrip() {
   return (
     <div className="offer-strip">
       <div className="offer-content">
-        <span className="offer-item"><span className="icon offer-icon">local_shipping</span> <strong>Free delivery</strong> on all orders</span>
+        <span className="offer-item"><span className="icon offer-icon">local_shipping</span> <strong>Express delivery</strong> on all orders</span>
         <span className="offer-divider">|</span>
         <span className="offer-item"><span className="icon offer-icon">credit_card</span> <strong>No-cost EMI</strong> on eligible items</span>
         <span className="offer-divider">|</span>

@@ -41,6 +41,9 @@ def current_session(user: dict = Depends(auth.get_current_user)):
             "intervention_id": None,
             "similar_products": [],
             "anchor_product": None,
+            "offer_type": None,
+            "offer_expires_at": None,
+            "decision_source": None,
         }
         if session_id:
             decision_row = conn.execute(
@@ -68,6 +71,9 @@ def current_session(user: dict = Depends(auth.get_current_user)):
                     "intervention_id": decision_row["intervention_id"],
                     "similar_products": similar,
                     "anchor_product": anchor,
+                    "offer_type": decision_row["offer_type"],
+                    "offer_expires_at": decision_row["offer_expires_at"],
+                    "decision_source": decision_row["decision_source"],
                 })
         return state
     finally:
@@ -92,13 +98,14 @@ def respond(req: RespondRequest, user: dict = Depends(auth.get_current_user)):
         # roll back current_decision so the dismissed iv can never resurrect.
         conn.execute(
             "UPDATE current_decision SET state = 'none', headline = '', body = '', "
-            "explanation = '', shap_drivers = NULL, intervention_id = NULL "
+            "explanation = '', shap_drivers = NULL, intervention_id = NULL, "
+            "offer_type = NULL, offer_expires_at = NULL "
             "WHERE session_id = ? AND intervention_id = ?",
             (session_id, req.intervention_id),
         )
         conn.execute(
             "UPDATE current_decision SET state = 'none', headline = '', body = '', "
-            "explanation = '', intervention_id = NULL "
+            "explanation = '', intervention_id = NULL, offer_type = NULL, offer_expires_at = NULL "
             "WHERE session_id = ? AND intervention_id IS NULL AND state IN ('specific', 'guardrail_default')",
             (session_id,),
         )

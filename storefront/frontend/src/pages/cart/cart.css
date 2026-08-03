@@ -274,6 +274,16 @@
 .ct-summary h3 { font-family: var(--font-display); font-size: 20px; font-weight: 600; letter-spacing: -0.03em; margin: 0 0 20px; color: var(--color-ink-black); }
 .ct-sum-row { display: flex; justify-content: space-between; font-size: 14px; letter-spacing: -0.015em; color: var(--color-slate-ink); margin-bottom: 12px; font-variant-numeric: tabular-nums lining-nums; }
 .ct-free { color: #10b981; font-weight: 700; letter-spacing: 0.04em; }
+.ct-free-strike { color: var(--color-muted-gray); font-weight: 500; text-decoration: line-through; margin-right: 6px; }
+.ct-waiver-strip {
+  display: flex; align-items: flex-start; gap: 12px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.1), rgba(16, 185, 129, 0.04));
+  border: 1px solid rgba(16, 185, 129, 0.35); border-radius: var(--radius-cards);
+  padding: 16px 18px;
+}
+.ct-waiver-strip .icon { font-size: 20px; color: #059669; margin-top: 1px; }
+.ct-waiver-head { font-size: 14px; font-weight: 700; letter-spacing: -0.02em; color: #065f46; }
+.ct-waiver-sub { font-size: 12px; color: #047857; margin-top: 2px; }
 .ct-sum-divider { border-top: 1px dashed var(--color-faint-border); margin: 18px 0; }
 .ct-sum-total { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 24px; }
 .ct-sum-total span:first-child { font-size: 16px; font-weight: 600; letter-spacing: -0.02em; }

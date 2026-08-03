@@ -6,7 +6,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
 from app import db, ws
-from app.routes import admin, alerts, auth, cart, chat, products, search, session
+from app.routes import admin, auth, cart, chat, products, search, session
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "..", "static")
 
@@ -21,7 +21,7 @@ app.add_middleware(
 )
 
 app.include_router(ws.router)
-for r in (auth, products, cart, search, session, alerts, chat, admin):
+for r in (auth, products, cart, search, session, chat, admin):
     app.include_router(r.router, prefix="/api")
 
 
@@ -34,21 +34,14 @@ async def on_startup():
 
 
 async def _background_sweep() -> None:
-    """Every 60s: resolve stale open interventions (600s inactivity rule) and
-    fire due price-drop alerts — DB-backed, so restarts don't strand rows."""
+    """Every 60s: resolve stale open interventions (600s inactivity rule) —
+    DB-backed, so restarts don't strand rows. (Price-drop alerts were removed.)"""
     import asyncio
     from app import decision
     while True:
         await asyncio.sleep(60)
         try:
-            fired = decision.run_sweep()
-            for a in fired:
-                ws.manager.notify_session_sync(a["session_id"], {
-                    "kind": "price_alert",
-                    "sku_id": a["sku_id"], "title": a["title"],
-                    "target_price_inr": a["target_price_inr"],
-                    "new_price_inr": a["new_price_inr"],
-                })
+            decision.run_sweep()
         except Exception as e:  # never let the sweep kill the server
             import logging
             logging.getLogger("sweep").exception("sweep failed: %s", e)

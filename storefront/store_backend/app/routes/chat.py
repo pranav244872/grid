@@ -8,7 +8,7 @@ import json
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app import ai_client, auth, db
+from app import ai_client, auth, db, decision
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -214,29 +214,32 @@ def _answer(ctx: dict, text: str) -> tuple[str, list[dict]]:
 
     title = p.get("title", "this item")
 
-    if any(w in text for w in ("emi", "install", "payment plan")):
+    if any(w in text.lower() for w in ("emi", "install", "payment plan")):
         if not p or not p.get("emi_available"):
             return (f"**No-cost EMI isn't available on {title} right now** — but the full "
                     f"price is {price:,} INR and you can still check out normally. "
                     f"{cite('product catalog, emi_available')} "
                     f"Tell me what budget you're aiming for and I'll suggest alternatives.", citations)
-        monthly = round(price / 12)
-        return (f"**Yes — {title} is on no-cost EMI.** You pay the full price, but split across "
-                f"12 monthly installments of about **{monthly:,} INR** each. No interest is added. "
-                f"{cite('product catalog, emi_available + price_inr')} "
-                f"Toggle **EMI on this item** in your cart to apply it — the cart then shows the "
-                f"monthly installment alongside the full price.", citations)
+        monthly = decision.monthly_emi(price)
+        return (f"**Yes — {title} is on no-cost EMI.** The price splits into 3 no-cost "
+                f"monthly instalments of about **{monthly:,} INR** each — you pay 1 of 3 "
+                f"today and the remaining instalments are recorded on your order. No "
+                f"interest is added. {cite('product catalog, emi_available + price_inr')} "
+                f"Tap **Apply EMI** on the item's removal modal (or ask me to toggle it in "
+                f"your cart) — the cart price drops to the instalment.", citations)
 
     if any(w in text for w in ("ship", "deliver", "arrive", "delivery")):
         from app.routes.products import eta_days_from
         n = eta_days_from((p or {}).get("shipping_timeline"))
         day_txt = "1 day" if n == 1 else f"{n} business days"
         if p:
-            return (f"**{title}** ships free and arrives within **{day_txt}** of order "
-                    f"confirmation — {p.get('shipping_timeline')}. {cite('product catalog, shipping_timeline')} "
-                    f"Delivery is guaranteed at checkout: if it's late, the shipping fee "
-                    f"(where applicable) is waived.", citations)
-        return (f"**Free delivery** applies to most items; typical fulfillment is **{day_txt}**. "
+            return (f"**{title}** arrives within **{day_txt}** of order confirmation — "
+                    f"{p.get('shipping_timeline')}. {cite('product catalog, shipping_timeline')} "
+                    f"Delivery costs 10% of the order value; it's **free till midnight** "
+                    f"when today's offer is active on your cart. Delivery is guaranteed at "
+                    f"checkout: if it's late, the shipping fee is waived.", citations)
+        return (f"**Delivery** costs 10% of your order value (GST extra). We sometimes run a "
+                f"**free-delivery offer valid till midnight** — check your cart for today's offer. "
                 f"{cite('catalog-wide delivery policy')}", citations)
 
     if any(w in text for w in ("review", "quality", "reliable", "bad", "good", "worth")):

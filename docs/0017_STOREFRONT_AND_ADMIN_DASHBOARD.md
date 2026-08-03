@@ -68,32 +68,33 @@ Browsing before `first_add_ts` is logged for context only and **never** enters t
 Existing: `products` (102 SKUs, `price_bucket`, `emi_available`, `shipping_timeline`, `review_summary`, `similar_skus` JSON), `users` (role: customer/admin), `orders`. New:
 
 - `session_events(id, session_id, user_id, event_type, sku_id, query, results_shown_json, clicked_skus_json, ts_epoch_ms)` — raw rows, never pre-aggregated.
-- `cart_items(user_id, sku_id, qty, added_ts)`
-- `evaluation_log(id, ts, session_id, trigger_event, at_risk, risk_score, root_cause_id, confidence, guardrail_applied)` — every Tier 1 call
-- `intervention_log(id, ts, session_id, root_cause_id, explanation, headline, body, llm_used, llm_latency_ms)` — every Tier 2 call
+- `cart_items(user_id, sku_id, qty, added_ts, emi_enabled)` — `emi_enabled` marks an EMI-applied line (1-of-3 instalment pricing)
+- `evaluation_log(id, ts, session_id, trigger_event, at_risk, risk_score, root_cause_id, confidence, guardrail_applied, decision_source)` — every Tier 1 call (+ `remove_preview` trigger)
+- `intervention_log(id, ts, session_id, root_cause_id, explanation, headline, body, llm_used, llm_latency_ms, decision_source, user_response, action, responded_ts, order_id, features_json, shap_drivers)` — every Tier 2 call, 3-state response model
 
 ## 7. Auth
 
 - bcrypt-hashed passwords in `users.password_hash` (seed rows re-hashed by `seed.py`), PyJWT HS256 (12h) with `role` claim; `get_current_user` + `require_admin` dependencies.
-- Seeds: `demo_customer/password123`, `judge_account/grid2026` (customers), `admin_grid/adminpass123` (admin). `POST /auth/register` creates customers.
-- `seed.py` also inserts 2-3 past `COMPLETED` orders for `demo_customer` from real products (real prices → real `total_amount_inr`).
+- Seeds (all `password123`): `admin_grid` (admin) + 20 customer accounts (`priya.sharma`, `arjun.mehta`, …). The legacy `demo_customer` / `judge_account` accounts and their data are **deleted** by `seed.py` at boot.
+- `seed.py` resolves all accounts at boot; `POST /auth/register` creates customers.
 
 ## 8. Endpoints
 
-`POST /auth/register|login` · `GET /products?q=&category=` · `GET /products/{sku}` · `POST /cart/add|remove` · `GET /cart` · `POST /cart/checkout` (real `orders` insert; marks open interventions `converted`) · `POST /cart/reset` (judge re-run button: clears cart/events/re-anchors window) · `POST /search` · `POST /search/click` · `GET /session/current` (polled by UI: last decision, window state, copy) · `POST /session/intervention/respond` (`clicked`/`dismissed` → proxy `/api/feedback`; cold sessions → `ignored`) · admin-only `GET /admin/overview|evaluations|interventions|session/{id}`.
+`POST /auth/register|login|logout` · `GET /products?q=&category=` · `GET /products/{sku}` · `POST /cart/add|remove|remove-preview|emi|checkout|reset` (remove-preview = blocking RC_PRICE gate; emi = 1-of-3 instalment price drop; checkout inserts a real `orders` row and converts open interventions; reset = Shift+R shortcut / judge re-run) · `POST /products/{sku}/delivery_info|heartbeat` · `GET /cart` · `POST /search` · `POST /search/click` · `GET /session/current` (polled by UI) · `POST /session/intervention/respond` (3-state: `interact` / `ignore` / `dismiss`) · `POST /chat/start|message|cancel|compare` · admin-only `GET /admin/overview|evaluations|interventions|sessions|session/{id}`.
 
 ## 9. Interventions (inline, functional-first, each dismissible)
 
 | Cause | Widget | Placement |
 |---|---|---|
-| RC_PRICE | EMI expander (3 × `price/3`); `emi_available=0` → price-drop watch | under the line item's price |
-| RC_COMPARISON | side-by-side table from `similar_skus` (price/rating) | cart page |
+| RC_PRICE (removal) | **blocking removal modal** — "Split ₹X into 3 EMIs of ₹Y/mo" (Apply EMI / price-drop watch) | replaces the removal action; item stays until resolved |
+| RC_PRICE (dwell/offers) | EMI widget / price-drop watch (3 × `price/3`, rounded to 10) | toast / inline |
+| RC_COMPARISON | side-by-side table from the SKUs actually touched (price/rating) | toast / cart page |
 | RC_QUALITY | review-summary panel (pros/cons) | product detail page |
 | RC_DELIVERY | reassurance line from `shipping_timeline` | near delivery estimate |
-| RC_LOW_INTENT / guardrail default | "Need a bit more time? We'll save this for later" | near cart total |
+| RC_LOW_INTENT / guardrail default | "Need a bit more time? We'll save this for later" | toast / cart page |
 | RC_GENERIC | save-cart + support entry | cart page |
 
-Widgets render inline in existing page sections (never modal/toast), persist after the window closes, and carry a corner dismiss control wired to `POST /session/intervention/respond`.
+Widgets render inline in existing page sections or as global toasts (removal evals push removal-aware copy — never "your cart is safe"); the RC_PRICE removal path is the one blocking modal. Single intervention per cart epoch; every row carries a `decision_source` (`model` / `deterministic_override`) and resolves via `interact` / `ignore` / checkout conversion.
 
 ## 10. Admin dashboard (role=admin, poll 3s)
 

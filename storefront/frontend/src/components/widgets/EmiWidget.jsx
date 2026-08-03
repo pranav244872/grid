@@ -1,82 +1,50 @@
 import { useState } from "react";
-import { applyEmi, setPriceAlert } from "../../api";
+import { applyEmi } from "../../api";
 import WidgetCard, { Cta } from "./WidgetCard";
 
-/* ── RC_PRICE: apply EMI for real, or set a price alert ───────────────────
-   Target is the ANCHOR product (the one that triggered the verdict), not
-   the first cart item. If it's no longer in the cart (the user just removed
-   it — the strongest price signal), EMI is off the table; the price alert
-   path stays, with honest copy. */
-export default function EmiWidget({ interventionId, onDismiss, onInteract, cart, headline, body, product }) {
-  const [alertOpen, setAlertOpen] = useState(false);
-  const [target, setTarget] = useState("");
-  const [alertDone, setAlertDone] = useState(null);
+/* ── RC_PRICE: no-cost EMI (single eligible item) ────────────────────────
+   EMI is offered ONLY when the offer matrix says so (one item, emi_available,
+   not already on EMI). The anchor is the CART item — EMI applies to what you'd
+   actually pay for. The verdict's anchor_product is the engine's cart anchor
+   (in the cart at verdict time), so it works even on pages where the cart
+   isn't loaded (PDP toast via GlobalChrome); the /cart/emi endpoint
+   re-validates membership on click. The honest stale copy only renders when
+   the cart is visible and the item is missing, or the click was rejected. */
+export default function EmiWidget({ interventionId, onDismiss, onInteract, cart, headline, body, product, anchorProduct }) {
   const [emiDone, setEmiDone] = useState(false);
-  const [busy, setBusy] = useState(null); // "emi" | "alert" | null
-  const anchor = product?.sku_id ? product : cart?.items?.[0];
-  const item = cart?.items?.find((i) => i.sku_id === anchor?.sku_id);
+  const [busy, setBusy] = useState(false);
+  const [gone, setGone] = useState(false);
+  const anchor = anchorProduct ?? cart?.items?.[0] ?? product;
+  const cartKnown = Array.isArray(cart?.items);
+  const item = cartKnown ? cart.items.find((i) => i.sku_id === anchor?.sku_id) : null;
+  const stale = !anchor?.sku_id || (cartKnown ? !item : gone);
 
   const doEmi = async () => {
-    if (!item || busy) return;
-    setBusy("emi");
-    await applyEmi(item.sku_id).catch(() => {});
-    setBusy(null);
-    setEmiDone(true);
-    onInteract("clicked_emi", { sku_id: item.sku_id });
-  };
-
-  const doAlert = async () => {
-    if (!anchor || !target || busy) return;
-    const t = parseFloat(target);
-    if (!Number.isFinite(t) || t <= 0) return;
-    setBusy("alert");
-    const res = await setPriceAlert(anchor.sku_id, t).catch(() => null);
-    setBusy(null);
-    setAlertDone(res || { triggered: false, message: "Alert saved — we'll watch the price." });
-    onInteract("set_alert", { sku_id: anchor.sku_id, target_price_inr: t });
+    if (stale || busy) return;
+    setBusy(true);
+    try {
+      await applyEmi(anchor.sku_id);
+      setEmiDone(true);
+      onInteract("clicked_emi", { sku_id: anchor.sku_id });
+    } catch {
+      setGone(true);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <WidgetCard cause="RC_PRICE" headline={headline} body={body} interventionId={interventionId}
       onDismiss={onDismiss}
       footer={
-        <>
-          {item ? (
-            <>
-              {emiDone ? (
-                <span className="widget-done">✓ No-cost EMI applied — see installments in your cart</span>
-              ) : (
-                <Cta onClick={doEmi} busy={busy === "emi"}>Activate No-Cost EMI</Cta>
-              )}
-              {!alertOpen && !alertDone && (
-                <Cta kind="secondary" onClick={() => setAlertOpen(true)} disabled={busy === "emi"}>Set Price Alert</Cta>
-              )}
-            </>
-          ) : (
-            <>
-              <span className="widget-done">This item is no longer in your cart — set a price alert and we'll ping you the moment it drops.</span>
-              {!alertOpen && !alertDone && (
-                <Cta kind="secondary" onClick={() => setAlertOpen(true)}>Set Price Alert</Cta>
-              )}
-            </>
-          )}
-        </>
+        stale ? (
+          <span className="widget-done">This item is no longer in your cart.</span>
+        ) : emiDone ? (
+          <span className="widget-done">✓ No-cost EMI applied — see installments in your cart</span>
+        ) : (
+          <Cta onClick={doEmi} busy={busy}>Activate No-Cost EMI</Cta>
+        )
       }
-    >
-      {alertOpen && !alertDone && (
-        <div className="widget-detail alert-form">
-          <input type="number" min="1" placeholder="Target price (₹)" value={target}
-            onChange={(e) => setTarget(e.target.value)} disabled={busy === "alert"} />
-          <Cta onClick={doAlert} busy={busy === "alert"}>Watch price</Cta>
-        </div>
-      )}
-      {alertDone && (
-        <div className="widget-detail alert-done">
-          {alertDone.triggered
-            ? `✓ The price already matches ₹${target} — added to your alerts.`
-            : (alertDone.message || "✓ Alert saved — we'll ping you the moment it drops.")}
-        </div>
-      )}
-    </WidgetCard>
+    />
   );
 }

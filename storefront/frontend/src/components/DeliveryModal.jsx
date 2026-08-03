@@ -88,7 +88,7 @@ export default function DeliveryModal({ sku, title, onClose }) {
               <span className="dl-chip">{d.replacement_days}-day replacement</span>
               <span className="dl-chip">COD available</span>
               <span className="dl-chip">1-yr warranty</span>
-              <span className="dl-chip">Free delivery</span>
+              <span className="dl-chip">Express delivery</span>
               <span className="dl-chip">{d.dispatch_timeline.toLowerCase()}</span>
             </div>
           </div>

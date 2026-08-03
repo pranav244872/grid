@@ -24,7 +24,7 @@ os.makedirs(LOGS_DIR, exist_ok=True)
 POLICY_TABLE = {
     "RC_PRICE": {
         "label": "Price Sensitivity",
-        "intervention": "Price-Drop Notification & EMI Suggestion"
+        "intervention": "No-Cost EMI / Today-Only Free Delivery Offer"
     },
     "RC_QUALITY": {
         "label": "Product Quality Uncertainty",
@@ -36,7 +36,7 @@ POLICY_TABLE = {
     },
     "RC_DELIVERY": {
         "label": "Delivery/Timing Concern",
-        "intervention": "Free Delivery Reassurance Message & Fast Shipping Guarantee"
+        "intervention": "Delivery Assurance Message & Fast Shipping Guarantee"
     },
     "RC_LOW_INTENT": {
         "label": "Low Intent / Casual Browsing",
@@ -65,8 +65,8 @@ COPY_VARIANTS = {
             "body": "3 interest-free instalments on this {brand} purchase. No hidden fees, no paperwork.",
         },
         {
-            "headline": "Alert first on a price drop for {short}",
-            "body": "Wishlist it and we'll flag you the moment the price moves — or split ₹{price} into ₹{monthly}/month x3.",
+            "headline": "Free delivery on this order — today only",
+            "body": "Checkout now and delivery is FREE on the whole order — no minimums, no fine print.",
         },
     ],
     "RC_QUALITY": [
@@ -280,7 +280,7 @@ class MultiAgentPipeline:
         brand = str(ctx.get("brand", "")).strip() or "the brand"
         category = str(ctx.get("category", "product")).strip() or "product"
         price = float(ctx.get("price_inr", 0) or 0)
-        monthly = f"{int(round(price / 3)):,}"
+        monthly = f"{int(round(price / 3 / 10) * 10):,}"
         shipping = str(ctx.get("shipping_timeline", "Arriving quickly")).strip() or "Arriving quickly"
         rating = float(ctx.get("rating", 0) or 0) or 4.5
         rc = int(ctx.get("review_count", 1000) or 1000)

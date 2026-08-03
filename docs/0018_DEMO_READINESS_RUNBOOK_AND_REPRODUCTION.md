@@ -1,237 +1,274 @@
-# 0018 — Demo-Readiness Runbook & Full Scenario Reproduction Guide
+# 0018 — Demo-Readiness Runbook & Full Scenario Reproduction Guide (v3)
 
-> **Target**: `storefront/` (intervention engine), `ai_microservice/` (retrained models), `training/data_processing/tag_root_causes_120s.py` (P4 price tier)
-> **Key Artifacts**: `ai_microservice/models/saved_models/backup_working/` (rollback), `storefront/store_backend/app/decision.py`, `app/features.py`, `app/db.py`
-> **Status**: ✅ Complete — every scenario verified end-to-end in timed dry-runs
-> **Verified**: `2026-08-02` · two consecutive full dry-runs **ALL PASS**
+> **Target**: `storefront/` (intervention engine + cart economics), `ai_microservice/` (models + copy)
+> **Status**: ✅ Complete — taxonomy-engine rework verified: scenarios A–G7 (21 total), two consecutive timed dry-runs **ALL PASS**, zero exceptions / zero raced-or-dropped verdicts in `docker logs cartflip_storefront`
+> **Verified**: `2026-08-04`
 
 ---
 
 ## 1. Executive Summary
 
-This runbook takes the Flipkart GRiD 8.0 demo from "works in isolation" to **fully rehearsed and repeatable**. Three things were shipped:
+The demo exercises **one engine, one 120s cart-epoch**: a **taxonomy-first** pipeline that decides by
+deterministic rules (the same ground-truth labels the ML models were trained to predict), with Model A
+(HGB risk) gating every evaluation and Model B (RF root cause) as the only fallback — used solely at
+window close when no rule fires. One intervention per epoch, deterministic offer copy, honest
+confidence reporting.
 
-1. **A demo-taxonomy retrain** — a new "Priority 3" high-ticket (price bucket ≥ 8) branch was inserted into the root-cause tagger *above* quality/delivery/low-intent. A PS5's idle window now labels genuine `RC_PRICE` instead of being masked by quality/delivery rules. Models retrained; `feature_names` untouched; tagger↔CSV agreement **1.0000**.
-2. **Three production bugs fixed** that would have broken the live demo:
-   - **Price-bucket feature bug** (`features.py`): `max_price_bucket` was always `7.0` because bucket lookup iterated row objects instead of `sku_id` — the P4 rule is therefore driven by bucket ≥ 8 **directly from real prices** for the first time.
-   - **Self-deadlock in `reset_session`** (`decision.py`): `_cancel_close_timer()` was called *inside* the `with _lock:` block; `threading.Lock` is non-reentrant so the very first `cart/reset` hung the engine forever. Moved outside the lock — every POST now returns <250ms.
-   - **Model-fabrication honesty gap**: deterministic interventions (delivery trigger + offers override) were logged with *stale, invented* confidence (0.95) / risk (0.85) from Model B's never-run path. Now they log `deterministic_override` source, nulled confidence, and the delivery path writes `None` risk too.
-3. **An honest audit trail** — `decision_source` (`model` | `deterministic_override`) on every `evaluation_log`/`intervention_log` row, shown as a chip in the admin Interventions panel.
+1. **Sticker-shock cart economics** — Subtotal + `GST (18%)` + `Delivery (10% of subtotal, uncapped, half-up)`.
+2. **RC_PRICE offers matrix** (cart-SKU-count based, never the page):
+   - ≥ 2 distinct SKUs → **free delivery, today only** (waiver till server-local midnight; new adds stay covered)
+   - 1 SKU, `emi_available=1`, not already on EMI → **no-cost EMI** (3 instalments, nearest ₹10)
+   - 1 SKU not eligible, or already on EMI → **free delivery** (fallback)
+3. **"Checkout now" is the claim** — the FreeDeliveryWidget CTA calls `POST /cart/waive_delivery` once:
+   grants the waiver, logs `checkout_now` (or `claimed_free_delivery` from the remove-modal keep-path),
+   redirects to `/cart`.
+4. **Taxonomy rules P1–P5 fire the exact training label** (`confidence=None`); Model B decides **only** when
+   no rule fires at window close (P6/P7 unreachable live; Model B carries real confidence, e.g. GENERIC 0.71).
+5. **One intervention per epoch** — DB-backed `_epoch_has_intervention` guard (three race paths), the
+   close-verdict is exempt from the write-time race check so it can never self-drop.
+6. **Dwell = 10s beats** (frontend auto-posts on the open PDP), immediate evals on remove / 2nd
+   same-category view / delivery-info / view-offers, 120s window close, 0.8s debounce coalescing.
+7. **EMI widget anchors to the cart item** via the verdict's `anchor_product` — works on every page,
+   including PDP toasts where the cart isn't loaded (backend re-validates on click).
 
-All six root causes reproduce deterministically (`decision_source=model`), both overrides (delivery, offers) reproduce with `deterministic_override`, and the PS5 native path stays `model`.
-
-## 2. What Changed in This Runbook (files touched)
+## 2. What Changed in This Runbook (engine rework, files touched)
 
 | File | Change |
 |---|---|
-| `training/data_processing/tag_root_causes_120s.py` | Inserted **Priority 3 (P4-rule)**: `max_price >= 8.0` → `RC_PRICE`, re-numbered quality→4, delivery→5, low-intent→6, generic→7 |
-| `ai_microservice/models/saved_models/*.joblib` | Retrained Model A (`model_a_abandonment`), Model B (`model_b_root_cause`), `best_threshold` (0.7889), `feature_names` |
-| `ai_microservice/models/saved_models/backup_working/` | **Rollback source** — all 5 artifacts (`model_a`, `model_b`, `best_threshold`, `feature_names`, `shap_background.csv`) copied byte-for-byte before retrain |
-| `storefront/store_backend/app/features.py` | Price-bucket lookup fix: `for r in browse` via `r["sku_id"]` instead of `for s in browse` |
-| `storefront/store_backend/app/decision.py` | Lock deadlock fix; None-tolerant eval logging; `decision_source` plumbing through `_upsert_intervention`/`_log_eval_row`; offers override now supplies its own honest `RC_PRICE` copy + explanation; delivery trigger writes `risk=None, confidence=None` + `deterministic_override` |
-| `storefront/store_backend/app/db.py` | Guarded `ALTER TABLE ... ADD COLUMN decision_source TEXT DEFAULT 'model'` on `evaluation_log` + `intervention_log` (idempotent `PRAGMA table_info` check) |
-| `storefront/frontend/src/pages/admin/Interventions.jsx` | Admin chip: violet `model` / muted `override` |
-| `storefront/store_backend/scratch/automated_verification.py` | `wait_decision()` poller added (state can be transient `evaluating`) |
+| `storefront/store_backend/app/decision.py` | Taxonomy rule chain P1–P5 + offers override (`tag_root_causes_120s.py` semantics); Model B fallback only at close; per-session eval serialization (`_eval_serials`/`_eval_serial`, `_evaluate` → `_evaluate_locked`); DB-backed `_epoch_has_intervention` replaces in-memory `_epoch_closed` in all three guards; write-time race check exempts `is_close_trigger`; `_debounced_eval` re-arms a new timer instead of stranding superseded requests; Cyrillic `с` typo fix (all-clear); `WINDOW_MS=120_000`, `DEBOUNCE_S=0.8`, `HEARTBEAT_BEAT_MS=10_000` |
+| `storefront/store_backend/app/routes/cart.py` | `TAX_RATE=0.18`, `DELIVERY_RATE=0.10`, `_half_up`, `_end_of_today_ms`, `delivery_waived_until`, `_cart_payload` (subtotal/tax_amount/delivery_fee/delivery_waived(_until)/total), `POST /cart/waive_delivery`, reset clears waiver |
+| `storefront/store_backend/app/db.py` | Guarded ALTERs: `current_decision.offer_type`, `offer_expires_at`, `user_state.delivery_waived_until` |
+| `storefront/store_backend/app/routes/session.py` | `/current` exposes `offer_type`/`offer_expires_at`/`anchor_product`; respond clears them |
+| `storefront/store_backend/app/routes/admin.py` | `/price_drop` removed; `routes/alerts.py` deleted; sweep no longer fires alerts |
+| `storefront/store_backend/app/routes/chat.py` | delivery answers: 10% fee; free till midnight via today's offer |
+| `ai_microservice/agents/pipeline.py` | RC_PRICE/RC_DELIVERY labels + free-delivery copy variant |
+| `storefront/frontend/src/…` | `FreeDeliveryWidget.jsx` (new), `EmiWidget.jsx` (EMI-only, **cart-anchor fix**: uses verdict `anchor_product` when cart isn't loaded, backend re-validates on click, honest stale copy only when provably gone), `InterventionPanel` routes by `offer_type` + forwards `anchorProduct`, `Cart.jsx` summary + waiver strip, `RemoveModal` keep-path, `api.js` `waiveDelivery`/`cartTotal`, price-alert UI removed |
+| `storefront/store_backend/scratch/demo_dry_run.py` | Scenarios A–G7 (21); `wait_state` polls the full window (verdicts land ~100ms after the first `all_clear` poll — a single read can miss them); D2/G5a/G7a use `state != "specific"` + intervention-count deltas; `db_sql`/`db_trail_last` commits |
 
-## 3. Verified Results (the numbers that matter)
+## 3. Pipeline & Model Roles (what decides what)
 
-### 3.1 Retrained models
-- Sessions re-tagged: **214,684** (strict 120s post-add windows, purchases excluded).
-- Root-cause distribution (abandoned windows, post-v2.1 retrain — bare search no longer counts as comparison): `RC_PRICE` 40.6% · `RC_COMPARISON` 25.2% · `RC_LOW_INTENT` 15.1% · `RC_GENERIC` 9.7% · `RC_DELIVERY` 8.6% · `RC_QUALITY` 0.8%.
-- Tagger self-consistency: **1.0000** agreement, 0 mismatches; pure bucket≥8 windows → `RC_PRICE` 1.00; bucket<8 quality → `RC_QUALITY` 1.00; bucket≤5 delivery → 0.9577 (spill is quality-precedes-delivery, correct per priority).
-- **Model A** (abandonment): ROC-AUC **0.7056**, Youden's J threshold **0.7889**, balanced accuracy 65.4%, organic specificity 71.75%, high-risk sensitivity 59.07%.
-- **Model B** (root cause): held-out accuracy / macro-F1 **1.00** (13,338 RC_PRICE support).
-- Threshold coherence: model-serving cutoff 0.55 (demo) vs trained 0.7889 — both intentional, documented in `0016`.
-
-### 3.2 Bug-fix proof
-- **Deadlock**: pre-fix `reset` hung all cart POSTs (locked forever). Post-fix: `add`, `remove`, `reset` all <250 ms; verified every scenario.
-- **Price bug**: pre-fix every session had `max_price_bucket: 7.0` (PS5 ₹54,990 included). Post-fix PS5 teleports to bucket **8** → P4 rule + native RC_PRICE fire; Bose ₹35,900 → bucket 7 → offers-override bucket gate works.
-- **Honesty**: pre-fix delivery intervention logged `risk_score=0.85, confidence=0.95` (invented). Post-fix logs `riskk=None, confidence=None, source=deterministic_override` for both deterministic paths; the offers override keeps Model A's real risk while setting confidence null (Model B never scored RC_PRICE — carrying stale conf would be fabrication).
-
-### 3.3 Step-8 timed dry-runs (run twice, ALL PASS ×2)
-
-| Phase | Do this | Expected | Source |
+| Stage | Component | Role | Confidence reported |
 |---|---|---|---|
-| A | add PS5, then remove it | `RC_PRICE`, specific, conf=1.00, ~1.7s | `model` |
-| B | add ₹799 book, click Delivery Learn-More | `RC_DELIVERY`, conf `None`, ~0.3s | `deterministic_override` |
-| C | add book → wait 50s → view PDP once → wait to 120s window-close | `RC_DELIVERY`, conf 0.997 | `model` |
-| D | add book → open same-category recommended card (`SKU-BOK-001`) | `RC_COMPARISON`, conf 0.85 | `model` |
-| D2 | add book → search `playstation` only | no eval, `state=none` (bare search must stay quiet) | — |
-| E | reset | state `none`, headline cleared | — |
+| Gate | **Model A** (HistGBM risk) | Every evaluation. At-risk probability gates whether an intervention is justified. | `risk_score` |
+| Decider (primary) | **Taxonomy rules P1–P5 + offers override** (`tag_root_causes_120s.py`) | Deterministic function of the 12 features. Fires the exact training label. This is the models' ground-truth labeler — rules are the taxonomy. | `confidence=None` (honest: no model confidence on a rule path), `decision_source=taxonomy_rule` |
+| Decider (fallback) | **Model B** (RF root cause) | Only at window close when no rule fired. | real confidence (e.g. GENERIC 0.71), `decision_source=model` |
+| Deterministic overrides | delivery Learn-More · view-offers (bucket ≥ 7) | Immediate, bypass the taxonomy. | `confidence=None`, `decision_source=deterministic_override` |
 
-## 4. Demo Reproduction — Step-by-Step for Every Scenario
+Model accuracy (why the rules are hardcoded): Model B = **80% overall / 0.80 weighted F1** (per-class
+0.76–0.83, docs/0004); Model A = ROC-AUC 0.6589, balanced accuracy 61.75% (docs/0007). The taxonomy is
+the labels the models were trained on — running the rules directly gives deterministic, explainable
+demos (P6/P7 are model-only labels, unreachable live by construction).
 
-**Big table of accounts** (seed defaults, all resolved at first boot):
+### Rule chain (P1–P5, checked in order)
 
-| role | username | password |
+| Rule | Condition (taxonomy) | Fires |
 |---|---|---|
-| customer | `demo_customer` | `password123` |
-| customer | `priya.sharma` | `password123` |
-| judge | `judge_account` | `grid2026` |
-| admin | `admin_grid` | `adminpass123` |
+| P1 | removes ≥ 1 | RC_PRICE |
+| P2 | skus ≥ 2 && skus > categories | RC_COMPARISON |
+| P3 | price bucket ≥ 8 | RC_PRICE |
+| P4 | views ≥ 2 && skus ≤ 2 && dwell ≥ 15s && no search | RC_QUALITY |
+| P5 | bucket ≤ 5 && views ≤ 2 && dwell > 20s | RC_DELIVERY |
+| Offers override | `view_offers` + bucket ≥ 7 | RC_PRICE (checked between P3 and P4) |
+| Close fallback | no rule fired at 120s window close | Model B decides |
 
-**SKUs you'll need** (bucket = pricing tier, 1 cheapest … 10 premium):
+## 4. Prerequisites (bring the stack up)
 
-| SKU | Item | Price INR | Bucket | EMI |
+```bash
+# 1. network (create once)
+docker network create cartflip_network 2>/dev/null || true
+
+# 2. local Gemini server (needs valid config.json + cookie.json — see /home/pranav/del/gemini_web_server)
+cd /home/pranav/del/gemini_web_server && docker compose up -d --build     # gemini-web-api :8081
+
+# 3. AI microservice (root compose)
+cd /home/pranav/del/grid && docker compose up -d --build                  # cartflip_ai_microservice :8000
+
+# 4. storefront (frontend + backend, volume /app/data persists the DB)
+cd /home/pranav/del/grid/storefront && docker compose up -d --build       # cartflip_storefront :5000
+```
+
+**Post-rebuild note**: the first AI evaluation after a storefront rebuild takes ~11s (model warm-up).
+Live probes run inside that window will show a false `all_clear` — wait ~15s before testing.
+
+**Accounts** (all `password123`): admin `admin_grid` · customer `priya.sharma` · hermetic test
+`arjun.mehta` (`demo_customer`/`judge_account` deleted by seed — do not use).
+
+**SKU cheat-sheet** (bucket = pricing tier, 1 cheapest … 10 premium):
+
+| SKU | Item | Price | Bucket | EMI |
 |---|---|---|---|---|
-| `SKU-BOK-002` | Atomic Habits (hardcover) | ₹799 | 1 | no |
-| `SKU-BOK-003` | Psychology of Money | ₹399 | 1 | no |
+| `SKU-TVS-001` | LG 55″ OLED EVO C3 TV | ₹1,24,990 | 10 | yes |
+| `SKU-CAM-003` | PS5 Slim Disc | ₹38,999 | 8 | yes |
+| `SKU-AUD-002` | Bose QC Ultra (offers overlay) | ₹35,900 | 7 | yes |
 | `SKU-AUD-003` | AirPods Pro 2 | ₹24,900 | 6 | yes |
-| `SKU-AUD-002` | Bose QuietComfort Ultra (offers overlay) | ₹35,900 | 7 | yes |
-| `SKU-CAM-003` | PS5 Slim Disc (P4 high-ticket) | ₹54,990 | 8 | yes |
+| `SKU-BOK-001` | Kindle Paperwhite | ₹14,999 | 5 | yes |
+| `SKU-FAS-004` | Asics sneaker | ₹15,999 | 5 | yes |
+| `SKU-BOK-002` | Atomic Habits (book) | ₹799 | 1 | no |
 
----
+**DB reset between harness runs** (clears verdicts, keeps users/cart SKUs):
 
-### Demo 1 — RC_PRICE native (fast path, show FIRST)
-
-> The cleanest price demo. A high-ticket item + removal → the engine fires a native RC_PRICE verdict.
-
-1. Log in as `priya.sharma` / `password123`.
-2. Open **PS5** PDP (`SKU-CAM-003`).
-3. Add to cart (window opens at this add).
-4. Remove it from the cart.
-5. **Expected**: within ~2s an **RC_PRICE** intervention (EMI expander "Split ₹54,990 into 3 easy EMIs of ₹18,330") appears under the line; admin panel shows `model` source chip, conf ~0.97–1.00, no real wait.
-
-> Why: remove-from-cart is a *decisive* trigger → immediate eval; bucket 8 → P4-rule RC_PRICE at conf 1.00. Native model verdict, no guardrail, no 120s wait.
-
----
-
-### Demo 2 — RC_PRICE idle 120s (model certainty window-close)
-
-> The honest slow path — proves the 120s window actually closes and closes with a *reason*.
-
-1. `SKU-CAM-003` → add.
-2. Stay idle (no clicks) for **2 minutes**.
-3. At window close the engine evaluates the final state → `RC_PRICE`, source `model`, conf 0.971.
-4. (Optional) open admin `/admin/session/{session_id}` → see the `window_close` eval + SHAP drivers.
-
----
-
-### Demo 3 — RC_PRICE via offers override (deterministic, honest)
-
-> Proves the "available offers" reasoning = price-averse; honest because conf is null and copy is generated from catalog, never fabricated.
-
-1. Reset cart (`reset` button or) — must start empty.
-2. Add **Bose** `SKU-AUD-002` (₹35,900, bucket 7).
-3. Open its PDP → click **Available Offers / EMI** expander.
-4. Keep the tab alive ≥ **50s** (heartbeat dwell) — the decisive beat fires evaluation.
-5. Expected: intervention `RC_PRICE` with copy **"Split ₹35,900 into 3 easy EMIs of ₹11,970"**; admin shows source `override`, conf `None`, explanation "Offers override: user expanded the available-offers section on a high-price item while at-risk…".
-
-> This is the honest override: we didn't lie to the user with a fabricated cause; we gave price copy from real catalog data and marked it deterministic in logs.
-
----
-
-### Demo 4 — RC_DELIVERY override (instant "learn more")
-
-1. Add any book (`SKU-BOK-002`, low bucket so delivery rule applies anyway).
-2. Click the **delivery "Learn More"** `/products/{sku}/delivery_info`.
-3. Expected immediately (~0.3s): `RC_DELIVERY` intervention, source `override`, conf `None`. Admin copy: "Arriving fast — Free 3-Day Delivery, free returns …".
-
----
-
-### Demo 5 — RC_DELIVERY native (spread dwell)
-
-> Matches training delivery windows: low ticket + extended linger with a flurry of actions.
-
-1. cart reset.
-2. Add `SKU-BOK-002`.
-3. Wait ~**50s** idle (spread out clicks/touches so duration ∈ 20–120s).
-4. Open the PDP once (single detail view).
-5. Wait until **120s window-close**.
-Expected: `RC_DELIVERY`, source `model`, conf **0.9965**, trigger `window_close`.
-
-> Correct: `session_duration_sec` is the *active* span (last − first event), so idle+one action ≈ duration spreads into the delivery band. A pure idle epochs → `RC_LOW_INTENT` (intended).
-
----
-
-### Demo 6 — RC_COMPARISON (similar-product click)
-
-> A bare search does **not** trigger the comparison widget — the engine only fires RC_COMPARISON when the customer actually opens a second product in the *same* category (recommended/similar card click).
-
-1. Add a book (`SKU-BOK-002`).
-2. Click a **recommended / similar** card on the PDP (e.g. `SKU-BOK-003` — same "Books & Stationery" category).
-3. Expected: `RC_COMPARISON`, source `model`, conf ~0.85–0.95, side-by-side widget. The grid shows the two products you actually browsed — anchor (the PDP you're on) first, then the alternative you came from. This works for ANY same-category pair in both directions (verified: books, cameras, audio).
-4. Negative check: search `playstation` (another category) → no widget appears; session stays quiet (`state=none`).
-
-> Why it never shows a "wrong" product: the comparison set is built from the SKUs the customer *actually touched* in the 120s window (same category, most recent first) — not the catalog's static `similar_skus` list (which may contain unrelated SKUs like a Kindle under books). The list travels with the decision payload (`similar_products` + `anchor_product`), so the widget on any page renders exactly what the engine compared.
-
----
-
-### Demo 7 — RC_QUALITY (dwell scrutinize)
-
-1. Add `SKU-BOK-001` (or any mid-price).
-2. Open its PDP **twice**, linger ≥ **15s** on the detail page.
-Expected: `RC_QUALITY`, source `model`, conf ~0.90, reviews-summary widget.
-
----
-
-### Demo 8 — RC_LOW_INTENT (quick exit)
-
-1. Add any low/mid item (`SKU-AUD-003` AirPods).
-2. Stay idle until **120s** window-close (quick-exit behavior).
-Expected: `RC_LOW_INTENT`, source `model`, conf 1.00, "save for later" copy.
-
----
-
-### Demo 9 — Guardrail honesty (soft nudge)
-
-1. cart with only a bucket-1 book (`SKU-BOK-002`).
-2. Remove it → conf lands < 0.60 on low-tier → `guardrail_default` branch.
-Expected: copy "Need a bit more time? We'll save this for later", source `model`, `guardrail_applied=1` in logs; distinct internal state, indistinguishable from RC_LOW_INTENT user-facing.
-
----
-
-### Demo 10 — Reset lifecycle (judge's re-run button → hidden shortcut)
-
-1. After any intervention, press **Shift+R** anywhere in the shop (hidden shortcut; the old visible button is gone) or call `/api/cart/reset`.
-2. Expected: `state=none`, headline empty, WS pushes cleared toast to any open tab; a re-add re-arms a fresh 120s window (fresh `cart_epoch`).
-
----
-
-### Demo 11 — Admin drill-down (honesty end-to-end)
-
-1. Log in as `admin_grid` / `adminpass123`.
-2. `/admin/interventions` → each row shows cause chip + **`model`/`override`** source chip.
-3. Click a session → full trail: every `evaluation_log` row (trigger, cause, risk, conf, source, guardrail) → intervention → user response.
-4. `/admin/session/{id}` explainability (Gemini admin-only) + SHAP.
-
----
-
-## 5. Verify-Only Scripts (run inside repo venv, pointing at live 5000)
-
-> Both scripts now log in as the **dedicated test account `arjun.mehta` / `password123`** — never `priya.sharma`. A live browser tab on the demo account fires dwell heartbeats into its shared session, injecting a second SKU into the test window and corrupting RC_QUALITY assertions. The test account keeps runs hermetic.
-
-```bash
-# Full scenario suite (fixed, includes wait poller) — expects 4 PASS
-PYTHONPATH=ai_microservice .venv/bin/python3 \
-  storefront/store_backend/scratch/automated_verification.py
-
-# Step-8 two-pass timed dry-run — expects ALL PASS (complete run ~6 min incl. two 116s delivery windows)
-PYTHONPATH=ai_microservice .venv/bin/python3 \
-  storefront/store_backend/scratch/demo_dry_run.py
+```sql
+DELETE FROM intervention_log; DELETE FROM intervention_actions;
+DELETE FROM evaluation_log;   DELETE FROM session_events;
+DELETE FROM current_decision;
+UPDATE user_state SET cart_epoch = 1, last_epoch_start_ts = 0, delivery_waived_until = NULL;
 ```
 
-## 6. Rollback (retrain failure path only)
+## 5. Verified Results (automated dry-run A–G7, two consecutive runs ALL PASS)
+
+| # | Scenario | Do this | Expected |
+|---|---|---|---|
+| A | FAST RC_PRICE | add PS5 → remove (decisive) | RC_PRICE, conf `None`, `taxonomy_rule`, ~1.4s (P1) |
+| B | Delivery override | add book → `delivery_info` | RC_DELIVERY, conf `None`, `deterministic_override`, ~0.3s |
+| C | DELIVERY native | add book → 50s → one PDP view → 66s (120s close) | RC_DELIVERY, `taxonomy_rule`, guardrail 0 (P5) |
+| D | COMPARISON native | add book → open same-category SKU-BOK-003 | RC_COMPARISON instant, `taxonomy_rule`, similar_products includes Atomic Habits (P2) |
+| D2 | Negative | add book → bare search | no widget, no new interventions (eval runs, quiet) |
+| E | Reset lifecycle | reset | state `none`, headline cleared |
+| F1 | Remove-preview tier | single PS5 remove-preview | `tier=emi`, "Split ₹38,999 into 3 EMIs of ₹13,000/mo" |
+| F2 | Multi-SKU offer | PS5 + Asics remove-preview | `offer_type=free_delivery`, expires = server-local midnight (> now) |
+| F3 | Single non-EMI | book-only remove-preview | `offer_type=free_delivery` |
+| F4 | Cart math | PS5 only | subtotal 38,999 / GST 7,020 / fee 3,900 / total 49,919 |
+| F5 | Waiver claim | waive via modal intervention | fee 0, total 46,019; new add (Asics) still free |
+| F6 | Claim log | inspect `intervention_actions` | `action=checkout_now`, row `interacted` |
+| F7 | Expired waiver | force `delivery_waived_until=1` | fee returns: 5,500 on 2-SKU cart, total 70,398 |
+| G1 | FreeDeliveryWidget via beats | 2-SKU cart → open PDP → 10.5s → beat | RC_PRICE `free_delivery`, headline "Free delivery on this order — today only", `taxonomy_rule` (P3) |
+| G2 | EMI via beats | single PS5 → PDP → 10.5s → beat | RC_PRICE `emi`, headline has ₹13,000, `anchor_product.sku_id=SKU-CAM-003` (never a stale anchor) |
+| G3 | RC_QUALITY | Kindle → PDP → 2 beats (21s) | RC_QUALITY at 2nd beat, `taxonomy_rule`, "Quality-check Kindle…" (P4) |
+| G4 | Offers override | Bose → view_offers → 10.5s → beat | RC_PRICE `deterministic_override`, conf `None` |
+| G5a | Quiet beats | Bose → PDP → search → 2 beats | no widget; beats logged `taxonomy_rule`, cause `None` (search blocks P4; bucket 7 blocks P3/P5) |
+| G5b | Model B fallback | …then idle to 120s close | +1 intervention, eval+intervention both `decision_source=model` (GENERIC 0.71) |
+| G6 | Free-delivery at close | 2-SKU cart, no beats, idle 123s | RC_PRICE `free_delivery`, `taxonomy_rule` (P3 at close) |
+| G7a | Original-bug repro | add PS5 → open Asics PDP | **SILENT**: no widget, no interventions, view evals cause `None` (old bug: EMI at 2s) |
+| G7b | Cart-anchored EMI | dwell beats on Asics PDP (21s) | RC_PRICE `emi`, anchor SKU-CAM-003, ₹13,000, no stale-copy / Nike copy |
+
+`RESULT: ALL PASS` is printed twice; `FAILS` list is otherwise printed with the failing tag.
+
+## 6. Verification Test Guidelines (check after every demo / before sign-off)
+
+- **Eval row**: `evaluation_log.trigger_event` ∈ `remove_from_cart` / `heartbeat_dwell` / `window_close` /
+  `remove_preview` / `product_detail_view` / `event`; `decision_source` ∈ `model` | `taxonomy_rule` | `deterministic_override`.
+- **Copy honesty**: rule/override paths log `confidence=None` (never a stale Model B number); model paths carry real conf.
+- **Race-freedom**: `docker logs cartflip_storefront` shows zero exceptions and zero
+  raced/dropped-verdict warnings; quiet-epoch heartbeats must NOT create interventions
+  (`frozen`/closed semantics, DB-backed `_epoch_has_intervention`).
+- **Close verdict never self-drops**: a window-close intervention row always survives (exempt from the
+  write-time race check) — C, G5b, G6 all end `specific`.
+- **RC_PRICE offer fields**: `current_decision.offer_type ∈ {emi, free_delivery}`; `offer_expires_at` =
+  midnight for free_delivery, `None` for emi. Widget type matches `offer_type` (InterventionPanel routes on it).
+- **EMI anchor**: `anchor_product.sku_id` = the cart's first-added eligible item; the widget CTA renders
+  on every page (PDP toast included) and `/cart/emi` re-validates; a removal between verdict and click
+  flips the widget to the honest stale copy.
+- **Waiver lifecycle**: cart JSON `delivery_waived=true, delivery_fee=0, delivery_waived_until=midnight`;
+  `POST /cart/waive_delivery` idempotent (never re-grants); `cart/reset` clears it; a manual
+  `UPDATE user_state SET delivery_waived_until=1` → fee returns at next cart fetch.
+- **Cart math** (spot-check any cart): `tax = half_up(subtotal*0.18)`, `fee = half_up(subtotal*0.10)`
+  uncapped, `total = subtotal+tax+fee (waived → fee 0)`. EMI never shrinks the tax base.
+- **3-state resolution**: open → `interacted` (CTA/keep) | `ignored` (remove-anyway, modal close,
+  logout) | `converted` (checkout) | `ignored` (600s inactivity sweep).
+- **Interaction log**: every claim leaves `intervention_actions` (action `checkout_now` |
+  `claimed_free_delivery` | `dismissed` | `ignored`).
+
+## 7. Automated Harness & Live Probes
 
 ```bash
-cp ai_microservice/models/saved_models/backup_working/* \
-   ai_microservice/models/saved_models/
-docker compose up -d --build        # repo root (ai_microservice)
-cd storefront && docker compose up -d --build
+# hermetic account arjun.mehta — never the demo account; ~9 min, expects ALL PASS ×2
+PYTHONPATH=ai_microservice .venv/bin/python3 storefront/store_backend/scratch/demo_dry_run.py
+
+# live spot-checks (probes live in /tmp/opencode — not committed)
+python3 /tmp/opencode/g1_repro.py    # 2-SKU cart + beat → FreeDeliveryWidget (RC_PRICE free_delivery)
+python3 /tmp/opencode/g4_repro.py    # Bose + view_offers + beat → deterministic_override, instant
+
+# bundle sanity (frontend rebuild must bump the hash)
+curl -s http://localhost:5000/ | grep -oE 'assets/index-[A-Z0-9]+\.js'
+
+# admin drill-down
+curl -u admin_grid:password123 http://localhost:5000/api/admin/interventions
 ```
 
-## 7. Known demo-timing traps (learned in this runbook)
+## 8. Manual Demo Walkthrough (follow in order; `Shift+R` or `/api/cart/reset` between demos)
 
-- `/session/current` has a short **`evaluating`** state (~2s) while the eval thread runs — always poll, never read once.
-- Evaluation completes before the WS push; read DB/log after the state settles.
-- A `remove` that empties the cart **still evaluates** (it's decisive) — good for fast PRICE demo, don't be surprised.
-- Send the search body key as `query` (API), not `q`.
-- A bare search never triggers the comparison widget — only opening a same-category product does (intentional since v2.1; keeps the demo natural).
-- The intervention panel renders only once per page — the Cart page embeds it inline and the global toast is suppressed there (no double widget).
-- Both `decision_source` columns are added via guarded `ALTER TABLE` at boot — an existing seeded DB picks it up without migration scripts.
+Timing constants: **10s heartbeats** while the PDP stays open (first verdict ~1 beat after conditions
+hold), **120s epoch close**, **0.8s debounce**, verdict lands **~0.1s after the last action**.
 
----
+### Demo 1 — Sticker shock + Free Delivery widget (the headline demo)
+1. `priya.sharma` → add **PS5** → cart: Subtotal ₹38,999 · GST ₹7,020 · Delivery ₹3,900 · **Total ₹49,919**.
+2. Add **Asics** (2 SKUs) → dwell PS5 PDP ≥ 10s (1 heartbeat) → RC_PRICE → **FreeDeliveryWidget**:
+   "Free delivery on this order — today only", countdown to midnight, CTA **Checkout now**.
+3. Click it → `/cart`: fee ₹0 (struck-through ₹5,500), green waiver strip, total ₹46,019.
+4. Admin: `checkout_now` action, row `interacted`, `offer_type=free_delivery`, expiry = midnight.
 
-## 8. Full runbook checkmark recap
+### Demo 2 — EMI widget (single eligible SKU)
+1. Reset. Add **PS5 only** → dwell its PDP ≥ 10s → RC_PRICE `offer_type=emi` → EmiWidget
+   "Split ₹38,999 into 3 EMIs of ₹13,000/mo" with **Activate No-Cost EMI** CTA (works on the PDP toast —
+   anchored to the cart item). (EmiWidget = EMI only; free delivery is a separate widget — user decision.)
 
-1. ✅ Guarded backup → `backup_working/` (5 files) · 2. ✅ P4 retrain + agreement 1.0000 · 3. ✅ containers rebuilt · 4. ✅ auto-verification 4/4 · 5. ✅ 6-cause reproducibility all `model` · 6. ✅ both overrides honest (`deterministic_override`, risk real / conf None) · 7. ✅ admin chips + API expose source · 8. ✅ reset smoke clean · search-guard (empty cart does not eval) · timed dry-runs ×2 **ALL PASS** · 9. ✅ v2.1: search-only gate removed + Model B retrain (distro above) · 10. ✅ global toast suppressed on Cart page (single widget) · 11. ✅ Shift+R hidden reset shortcut
+### Demo 3 — Remove-modal tiers (fast path)
+1. Reset. Add PS5 → remove → blocking modal "Split ₹38,999 into 3 EMIs of ₹13,000/mo" (`tier=emi`).
+   Apply EMI → row `interacted`; Remove anyway → row `ignored`, item gone.
+2. Reset. Add **book only** → remove → `tier=free_delivery` modal. Keep-path **"Keep it — get free
+   delivery"** waives delivery (`claimed_free_delivery`).
+
+### Demo 4 — Cause from taxonomy, offer from cart
+1. Reset. Add `SKU-BOK-002` + `SKU-TVS-001`. Dwell **TV** PDP ≥ 10s → RC_PRICE → **free_delivery**
+   widget (2 SKUs — TV's EMI eligibility is irrelevant). Dwell **book** PDP instead → same widget
+   (matrix ignores the page).
+
+### Demo 5 — Offers override (deterministic RC_PRICE)
+1. Reset. Add Bose (b7) → PDP → expand **Available Offers** → dwell ≥ 10s → RC_PRICE override,
+   conf `None`, `decision_source=deterministic_override`, copy "Split ₹35,900 into 3 EMIs of ₹11,970/mo".
+
+### Demo 6 — Delivery override (instant)
+1. Add book → click delivery **Learn More** → ~0.3s RC_DELIVERY: "Arriving fast — 3-Day Delivery,
+   free returns", source override, conf `None`.
+
+### Demo 7 — RC_DELIVERY native (P5)
+1. Add book → 50s of spread actions → single PDP view → 120s window close → RC_DELIVERY
+   `taxonomy_rule`, guardrail 0.
+
+### Demo 8 — RC_COMPARISON (instant P2)
+1. Add book → open same-category recommended card (`SKU-BOK-003`) → RC_COMPARISON, side-by-side grid
+   of what you actually touched. Negative: bare search stays quiet.
+
+### Demo 9 — RC_QUALITY (P4, 2nd beat)
+1. Add Kindle → open its PDP, stay ≥ 21s (2 heartbeats, ≥ 15s dwell) → RC_QUALITY
+   "Quality-check Kindle…", reviews-summary widget.
+
+### Demo 10 — RC_LOW_INTENT
+1. Add AirPods → idle until 120s window close → RC_LOW_INTENT conf 1.00, "save for later" copy
+   (Model B path — no rule fires for bucket 6 single item without views).
+
+### Demo 11 — Guardrail honesty
+1. Book-only cart → remove → Model A risk below gate → soft nudge, `guardrail_applied=1` → widget
+   renders as `guardrail_default` NudgeWidget, never the cause widget.
+
+### Demo 12 — Payment failure
+1. Checkout with a failing card → RC_PAYMENT_ISSUE "Payment didn't go through" — coexists even after
+   epoch closed.
+
+### Demo 13 — Reset lifecycle
+1. After any intervention: **Shift+R** → state `none`, headline cleared; re-add re-arms a fresh epoch.
+
+### Demo 14 — Admin drill-down
+1. `admin_grid` → `/admin/interventions`: cause chip + `model`/`taxonomy_rule`/`override` source chip;
+   session trail: every evaluation_log row (trigger, cause, risk, conf, source, guardrail) →
+   intervention → response; `/admin/session/{id}` SHAP.
+
+## 9. Demo-timing traps (learned the hard way)
+
+- Verdicts land **~100ms after the first `all_clear` poll** — poll the full window, never read once
+  (a single `/session/current` read can return `all_clear` right before the verdict lands).
+- **First AI eval after a rebuild takes ~11s** (model warm-up) — probes during that window mislead; wait.
+- Heartbeat dwell is **cumulative**; beats post only on the PDP and fire once per epoch.
+- The 120s close timer is set at the epoch anchor and **never resets between scenarios** in a harness
+  run — always `reset()` between; a standalone scenario run after a prior fire must reset first.
+- A remove that empties the cart still evaluates (decisive) — great for the fast PS5 modal.
+- After one intervention, everything is quiet until checkout/reset — that's the epoch, not a bug.
+- The offer matrix reads the **cart** (distinct SKU count + `emi_enabled`), never the page you're on.
+- Waiver is cart-scoped, survives adds/removes, dies at server-local midnight or on reset.
+- Cart page embeds the panel inline; global toast suppressed there (no double widget).
+- The EMI CTA needs the cart anchor: verdicts carry it (`anchor_product`); the widget falls back to
+  honest copy only when the cart is visible and the item is truly gone, or the click was rejected.
+
+## 10. Rollback
+`cp ai_microservice/models/saved_models/backup_working/* ai_microservice/models/saved_models/` then
+rebuild both compose projects (root + storefront).

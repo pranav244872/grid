@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { fmtINR, respondToIntervention, applyEmi, setPriceAlert, removeCartItem } from "../../api";
+import { fmtINR, respondToIntervention, applyEmi, waiveDelivery, removeCartItem } from "../../api";
 import { Cta } from "../widgets/WidgetCard";
 
 const FALLBACK_IMG = "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop";
@@ -26,12 +26,14 @@ function useCountUp(target, run) {
 /* ── Blocking removal modal (RC_PRICE removal gate) ──────────────────────
    Shown INSTEAD of a widget when the user tries to remove an item and the
    verdict is RC_PRICE. The item is NOT deleted until the modal resolves:
-     - primary action (Apply EMI / Set price reminder) → interact → keep item
-     - × / backdrop / Remove anyway                  → ignore → real remove
+     - EMI tier     → Apply EMI (interact) → keep item
+     - free_delivery→ Claim today's free delivery (interact) → keep item
+     - × / backdrop / Remove anyway        → ignore → real remove
    The EMI variant's centerpiece is "The Split": the one-time price visibly
-   divides into three month chips with a counting monthly figure. */
+   divides into three month chips with a counting monthly figure. The
+   free-delivery variant swaps the price-drop reminder for the waiver claim. */
 export default function RemoveModal({ modal, onClose, onResolved }) {
-  const [busy, setBusy] = useState(null); // "clicked_emi" | "set_alert" | "remove"
+  const [busy, setBusy] = useState(null); // "clicked_emi" | "claimed_free_delivery" | "remove"
   const primaryRef = useRef(null);
   const isEmi = modal.tier === "emi";
   const monthly = useCountUp(modal.monthly, isEmi);
@@ -69,13 +71,23 @@ export default function RemoveModal({ modal, onClose, onResolved }) {
   };
 
   const doEmi = () => resolveKeep("clicked_emi", () => applyEmi(modal.sku_id));
-  const doAlert = () =>
-    resolveKeep("set_alert", () => setPriceAlert(modal.sku_id, modal.price_inr - 1));
+  // The waiver claim flips the row itself (action = claimed_free_delivery) —
+  // respondToIntervention below would double-log, so the claim call carries
+  // the interact and resolveKeep only handles the keep-path.
+  const doWaive = async () => {
+    if (busy) return;
+    setBusy("claimed_free_delivery");
+    try {
+      await waiveDelivery(modal.intervention_id, "claimed_free_delivery");
+    } catch (e) { /* fail-open */ }
+    onResolved();
+    onClose();
+  };
 
   return (
     <div className="rm-overlay" onClick={resolveRemove}>
       <div className="rm-modal" role="dialog" aria-modal="true"
-        aria-label={isEmi ? "Split the price into EMIs" : "Set up a price drop reminder"}
+        aria-label={isEmi ? "Split the price into EMIs" : "Keep it with free delivery"}
         onClick={(e) => e.stopPropagation()}>
         <div className="rm-header">
           <div className="rm-kicker">{isEmi ? "One-time price, three breaths" : "One thing before you go"}</div>
@@ -121,10 +133,10 @@ export default function RemoveModal({ modal, onClose, onResolved }) {
         ) : (
           <>
             <div className="rm-watch">
-              <span className="rm-watch-bell"><span className="icon">notifications_active</span></span>
+              <span className="rm-watch-bell"><span className="icon">local_shipping</span></span>
               <div className="rm-watch-txt">
-                <div className="rm-watch-price">{fmtINR(modal.price_inr)}</div>
-                <div className="rm-watch-sub">we'll ping you the moment it drops</div>
+                <div className="rm-watch-price">Free delivery · today only</div>
+                <div className="rm-watch-sub">keep the item and the whole order ships free</div>
               </div>
             </div>
             <div className="rm-headline">{modal.headline}</div>
@@ -136,7 +148,7 @@ export default function RemoveModal({ modal, onClose, onResolved }) {
           {isEmi ? (
             <Cta onClick={doEmi} busy={busy === "clicked_emi"} ref={primaryRef}>Apply EMI</Cta>
           ) : (
-            <Cta onClick={doAlert} busy={busy === "set_alert"} ref={primaryRef}>Set up price drop reminder</Cta>
+            <Cta onClick={doWaive} busy={busy === "claimed_free_delivery"} ref={primaryRef}>Keep it — get free delivery</Cta>
           )}
           <Cta kind="secondary" onClick={resolveRemove} disabled={!!busy}>Remove anyway</Cta>
         </div>

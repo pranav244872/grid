@@ -87,7 +87,7 @@ export default function Interventions() {
                 <td className="mono ad-td-mute">{i.session_id.slice(0, 14)}…</td>
                 <td><span className="ad-chip ad-chip-violet">{i.root_cause_id}</span>{' '}
                   <span className={`ad-chip${i.decision_source === "deterministic_override" ? "" : " ad-chip-violet"}`}>
-                    {i.decision_source === "deterministic_override" ? "override" : "model"}
+                    {({ taxonomy_rule: "rule", deterministic_override: "override", event: "event" })[i.decision_source] ?? "model"}
                   </span></td>
                 <td className="ad-td-strong">{i.headline || "—"}</td>
                 <td className="ad-td-mute">{i.llm_used ? "gemini" : "static"}</td>

@@ -146,7 +146,7 @@ export default function SessionDetail() {
             </thead>
             <tbody>
               {data.evaluations.length === 0 && (
-                <tr><td colSpan={8} className="ad-empty">Not evaluated yet — waits for a decisive moment (remove / dwell / window close).</td></tr>
+                <tr><td colSpan={8} className="ad-empty">Not evaluated yet — waits for a decisive moment (remove / comparison / dwell beat / window close).</td></tr>
               )}
               {data.evaluations.map((e) => (
                 <tr key={e.id}>

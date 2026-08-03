@@ -8,11 +8,42 @@ from pydantic import BaseModel
 
 from app import auth, db, decision
 
+import logging
+
+logger = logging.getLogger("cart")
 router = APIRouter(prefix="/cart", tags=["cart"])
+
+TAX_RATE = 0.18          # GST on the catalog subtotal (constant, sticker-shock demo)
+DELIVERY_RATE = 0.10     # delivery fee = 10% of catalog subtotal, uncapped
 
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
+
+
+def _half_up(n: float) -> int:
+    """Round to whole rupees with explicit half-up — Python's round() is
+    banker's rounding (round(2.5)=2), which would quietly lose a rupee."""
+    return int(n + 0.5)
+
+
+def _end_of_today_ms() -> int:
+    """Server-local midnight (23:59:59.999) — the 'today only' waiver deadline.
+    Server time is authoritative; clients only display it."""
+    now = time.localtime()
+    end = time.mktime((now.tm_year, now.tm_mon, now.tm_mday, 23, 59, 59, 0, 0, -1))
+    return int(end * 1000)
+
+
+def delivery_waived_until(conn, user_id: int) -> int | None:
+    """Active waiver deadline (epoch ms) for this user, or None if expired/absent."""
+    row = conn.execute(
+        "SELECT delivery_waived_until FROM user_state WHERE user_id = ?", (user_id,)
+    ).fetchone()
+    if not row or not row["delivery_waived_until"]:
+        return None
+    until = int(row["delivery_waived_until"])
+    return until if _now_ms() < until else None
 
 
 class AddRequest(BaseModel):
@@ -33,6 +64,11 @@ class CheckoutRequest(BaseModel):
     simulate_failure: bool = False
 
 
+class WaiveRequest(BaseModel):
+    intervention_id: int | None = None
+    action: str = "checkout_now"  # checkout_now (widget → cart) | claimed_free_delivery (remove modal)
+
+
 def _get_session(conn, user_id: int) -> str:
     row = conn.execute("SELECT session_id FROM user_state WHERE user_id = ?", (user_id,)).fetchone()
     if not row or not row["session_id"]:
@@ -51,15 +87,38 @@ def _cart_payload(conn, user_id: int) -> dict:
         (user_id,),
     ).fetchall()
     items = []
+    catalog_total = 0.0
+    item_total = 0.0
     for r in rows:
         d = dict(r)
         d["emi_installment"] = decision.monthly_emi(d["price_inr"]) if d["emi_available"] else None
         # EMI on: the user actually pays 1 of 3 instalments today (real price drop);
         # the catalog price stays untouched, the order records the remaining plan.
         d["emi_price_inr"] = d["emi_installment"] if d["emi_enabled"] and d["emi_available"] else None
+        # GST + delivery are charged on the CATALOG subtotal — EMI is financing,
+        # not a discount, so it must not shrink the tax base.
+        catalog_total += d["price_inr"] * d["qty"]
+        item_total += (d["emi_price_inr"] or d["price_inr"]) * d["qty"]
         items.append(d)
-    total = round(sum((i["emi_price_inr"] or i["price_inr"]) * i["qty"] for i in items), 2)
-    return {"items": items, "count": sum(i["qty"] for i in items), "total": total}
+    # Sticker-shock breakdown: 18% GST + 10% delivery (0 when today's
+    # free-delivery waiver is live). Waiver is cart-scoped and covers anything
+    # added before it expires — adding more items stays free by design.
+    waived_until = delivery_waived_until(conn, user_id)
+    subtotal = round(catalog_total, 2)
+    tax_amount = _half_up(catalog_total * TAX_RATE)
+    delivery_fee = 0 if waived_until else _half_up(catalog_total * DELIVERY_RATE)
+    total = round(item_total + tax_amount + delivery_fee, 2)
+    return {
+        "items": items,
+        "count": sum(i["qty"] for i in items),
+        "subtotal": subtotal,                 # catalog base (GST + delivery base)
+        "item_total": round(item_total, 2),   # what the user actually pays for items
+        "tax_amount": tax_amount,             # GST, 18% of catalog subtotal
+        "delivery_fee": delivery_fee,         # 10% of catalog subtotal (0 when waived)
+        "delivery_waived": waived_until is not None,
+        "delivery_waived_until": waived_until,
+        "total": total,
+    }
 
 
 @router.post("/add")
@@ -152,9 +211,11 @@ def get_cart(user: dict = Depends(auth.get_current_user)):
 
 @router.post("/emi")
 def apply_emi(req: EmiRequest, user: dict = Depends(auth.get_current_user)):
-    """Applies no-cost EMI to a cart item — a REAL change: the cart now shows
-    the monthly installment breakdown (price itself is unchanged, as no-cost
-    EMI should be)."""
+    """Applies no-cost EMI to a cart item — a REAL price drop: the effective
+    price becomes 1 of 3 instalments (emi_price_inr, price/3 rounded to the
+    nearest 10). The cart line shows the full price struck through, the cart
+    total drops to the instalment, and checkout charges the instalment today
+    while recording the remaining plan on the order."""
     conn = db.get_conn()
     try:
         row = conn.execute(
@@ -170,6 +231,50 @@ def apply_emi(req: EmiRequest, user: dict = Depends(auth.get_current_user)):
                      (user["user_id"], req.sku_id))
         conn.commit()
         return _cart_payload(conn, user["user_id"])
+    finally:
+        conn.close()
+
+
+@router.post("/waive_delivery")
+def waive_delivery(req: WaiveRequest, user: dict = Depends(auth.get_current_user)):
+    """Claim the 'Free delivery — today only' offer. One call does the whole
+    claim: grants the waiver (cart-scoped, until server-local midnight),
+    logs a session event, and — when an intervention_id is passed — flips the
+    RC_PRICE row to 'interacted' with the checkout_now action. Idempotent:
+    an active waiver is never extended or double-granted."""
+    conn = db.get_conn()
+    try:
+        cart = _cart_payload(conn, user["user_id"])
+        if not cart["items"]:
+            raise HTTPException(status_code=400, detail="Cart is empty")
+        session_id = _get_session(conn, user["user_id"])
+        existing = delivery_waived_until(conn, user["user_id"])
+        if existing is not None:
+            return {"ok": True, "delivery_waived_until": existing,
+                    "already_active": True, "cart": _cart_payload(conn, user["user_id"])}
+        until = _end_of_today_ms()
+        conn.execute(
+            "UPDATE user_state SET delivery_waived_until = ? WHERE user_id = ?",
+            (until, user["user_id"]),
+        )
+        conn.execute(
+            "INSERT INTO session_events (session_id, user_id, event_type, query, ts_epoch_ms) "
+            "VALUES (?, ?, 'claimed_free_delivery', ?, ?)",
+            (session_id, user["user_id"], f"waived_until={until}", _now_ms()),
+        )
+        if req.intervention_id:
+            try:
+                decision.record_interaction(conn, req.intervention_id, "interact",
+                                            req.action,
+                                            {"sku_id": cart["items"][0]["sku_id"],
+                                             "waived_until": until})
+            except ValueError:
+                pass  # stale row — grant stands, logging is best-effort
+        conn.commit()
+        logger.info("[%s] FREE-DELIVERY CLAIMED: waived until %s — cart stays free on new adds",
+                    session_id[:12], until)
+        return {"ok": True, "delivery_waived_until": until, "already_active": False,
+                "cart": _cart_payload(conn, user["user_id"])}
     finally:
         conn.close()
 
@@ -240,8 +345,10 @@ def reset_cart(user: dict = Depends(auth.get_current_user)):
         conn.execute("DELETE FROM cart_items WHERE user_id = ?", (user["user_id"],))
         conn.execute("DELETE FROM session_events WHERE session_id = ?", (session_id,))
         conn.execute("DELETE FROM current_decision WHERE session_id = ?", (session_id,))
-        conn.execute("UPDATE user_state SET cart_epoch = cart_epoch + 1, last_epoch_start_ts = ? "
-                     "WHERE user_id = ?", (_now_ms(), user["user_id"]))
+        # Clean slate: reset also revokes today's free-delivery waiver — the
+        # next epoch starts with standard charges until a new offer is claimed.
+        conn.execute("UPDATE user_state SET cart_epoch = cart_epoch + 1, last_epoch_start_ts = ?, "
+                     "delivery_waived_until = NULL WHERE user_id = ?", (_now_ms(), user["user_id"]))
         conn.commit()
         decision.reset_session(user["user_id"], session_id)
         # Push the cleared state on the WS so any open tab drops its toasts

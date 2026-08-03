@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import { api, fmtINR, setPriceAlert, minVisible, removePreview, removeCartItem } from "../api";
+import { api, fmtINR, minVisible, removePreview, removeCartItem } from "../api";
 import { useCart } from "../components/CartProvider";
 import ChatPanel from "../components/ChatPanel";
 import { useSession } from "../components/SessionState";
@@ -235,9 +235,6 @@ export default function Product() {
   const [activeImgIndex, setActiveImgIndex] = useState(0);
   const [offersOpen, setOffersOpen] = useState(false);
   const [chat, setChat] = useState(null);
-  const [alertOpen, setAlertOpen] = useState(false);
-  const [alertTarget, setAlertTarget] = useState("");
-  const [alertDone, setAlertDone] = useState(false);
   const [deliveryLoading, setDeliveryLoading] = useState(false);
   const { count: cartCount, refresh: refreshCart } = useCart();
   const { openDelivery, openRemoveModal, setRemoveLoading } = useSession();
@@ -286,7 +283,7 @@ export default function Product() {
         const res = await api(`/products/${sku}/heartbeat`, { method: "POST" });
         if (res.evaluated) {
           console.log(
-            `%c[Heartbeat 🎯]%c dwell crossed 50s — decisive evaluation fired (epoch ${res.epoch})`,
+            `%c[Heartbeat 🎯]%c beat #${beats} — evaluation fired (epoch ${res.epoch})`,
             "background: #5433eb; color: #fff; font-weight: bold; padding: 2px 6px; border-radius: 4px;",
             "color: #1e1b4b;"
           );
@@ -352,13 +349,6 @@ export default function Product() {
       });
       refreshCart();
     } catch (e) { /* fail-open */ }
-  };
-
-  const doAlert = async () => {
-    const t = parseFloat(alertTarget);
-    if (!Number.isFinite(t) || t <= 0) return;
-    await setPriceAlert(sku, t).catch(() => {});
-    setAlertDone(true);
   };
 
   const productImages = useProductImages(p?.sku_id, p?.image_url, p?.category);
@@ -461,7 +451,7 @@ export default function Product() {
               <span className="icon pd-svc-icon">local_shipping</span>
               <div style={{ flex: 1 }}>
                 <div className="pd-svc-title">{p.shipping_timeline}</div>
-                <div className="pd-svc-sub">Free delivery · Cash on Delivery · Easy 30-day returns</div>
+                <div className="pd-svc-sub">Express delivery · Cash on Delivery · Easy 30-day returns</div>
               </div>
               <button
                 className="pd-delivery-learn-more"

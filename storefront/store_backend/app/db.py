@@ -136,6 +136,15 @@ def init_db() -> None:
             conn.execute("ALTER TABLE current_decision ADD COLUMN similar_products_json TEXT")
         if "anchor_product_json" not in cols:
             conn.execute("ALTER TABLE current_decision ADD COLUMN anchor_product_json TEXT")
+        if "offer_type" not in cols:
+            conn.execute("ALTER TABLE current_decision ADD COLUMN offer_type TEXT")
+        if "offer_expires_at" not in cols:
+            conn.execute("ALTER TABLE current_decision ADD COLUMN offer_expires_at INTEGER")
+        if "decision_source" not in cols:
+            conn.execute("ALTER TABLE current_decision ADD COLUMN decision_source TEXT DEFAULT 'model'")
+        ucols = {r[1] for r in conn.execute("PRAGMA table_info(user_state)")}
+        if "delivery_waived_until" not in ucols:
+            conn.execute("ALTER TABLE user_state ADD COLUMN delivery_waived_until INTEGER")
         pcols = {r[1] for r in conn.execute("PRAGMA table_info(products)")}
         if "specs_json" not in pcols:
             conn.execute("ALTER TABLE products ADD COLUMN specs_json TEXT")

@@ -1,16 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
 
 from app import ai_client, auth, db, decision
 
 import json
 
 router = APIRouter(prefix="/admin", tags=["admin"])
-
-
-class PriceDropRequest(BaseModel):
-    sku_id: str
-    new_price_inr: float
 
 
 @router.get("/live_feed")
@@ -151,39 +145,6 @@ def interventions(limit: int = 100, user: dict = Depends(auth.require_admin)):
             d["actions"] = [dict(a) for a in acts]
             result.append(d)
         return {"interventions": result}
-    finally:
-        conn.close()
-
-
-@router.post("/price_drop")
-def price_drop(req: PriceDropRequest, user: dict = Depends(auth.require_admin)):
-    """Demo trigger for price-drop alerts: lower a product's price, fire any
-    matching active alerts, and push them to the alert owner's session."""
-    conn = db.get_conn()
-    try:
-        p = conn.execute("SELECT title, price_inr FROM products WHERE sku_id = ?", (req.sku_id,)).fetchone()
-        if not p:
-            raise HTTPException(status_code=404, detail="Product not found")
-        if req.new_price_inr <= 0 or req.new_price_inr >= p["price_inr"]:
-            raise HTTPException(status_code=400, detail="New price must be positive and lower than current")
-        conn.execute("UPDATE products SET price_inr = ? WHERE sku_id = ?",
-                     (req.new_price_inr, req.sku_id))
-        fired = decision.check_price_alerts(conn)
-        conn.commit()
-        from app import ws
-        for a in fired:
-            try:
-                ws.manager.notify_session_sync(a["session_id"], {
-                    "kind": "price_alert",
-                    "sku_id": a["sku_id"], "title": a["title"],
-                    "target_price_inr": a["target_price_inr"],
-                    "new_price_inr": a["new_price_inr"],
-                })
-            except Exception:
-                pass
-        return {"sku_id": req.sku_id, "title": p["title"],
-                "old_price_inr": p["price_inr"], "new_price_inr": req.new_price_inr,
-                "alerts_fired": len(fired)}
     finally:
         conn.close()
 
