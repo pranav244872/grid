@@ -104,11 +104,11 @@ COPY_VARIANTS = {
         },
         {
             "headline": "{shipping} — order with zero risk",
-            "body": "{short} ships quickly and returnable within 7 days, no questions asked.",
+            "body": "{short} ships quickly and returnable within 30 days, no questions asked.",
         },
         {
             "headline": "Fast, free, and fully returnable",
-            "body": "{shipping} on {short} — if it doesn't suit you, return it free within a week.",
+            "body": "{shipping} on {short} — if it doesn't suit you, return it free within 30 days.",
         },
     ],
     "RC_LOW_INTENT": [
@@ -356,6 +356,86 @@ Do not quote these field names literally; narrate the story — e.g. 'The sessio
         if not text:
             return None
         return text.strip(), "gemini"
+
+    # ASSISTANT CHAT (storefront drawer) — grounded, stateless, cited.
+    def chat_answer(self, message: str, mode: str, product: dict | None,
+                    similar: list | None, history: list | None,
+                    sources: list | None) -> str | None:
+        """Gemini answers a customer chat turn in the storefront drawer.
+        Fully grounded in the catalog row the storefront passes in (never the
+        clickstream), with inline citation markers [n] matching `sources`.
+        Returns None if Gemini is unavailable (storefront falls back to
+        deterministic answers)."""
+        if not self.use_llm:
+            return None
+
+        def _fmt(p: dict) -> str:
+            if not p:
+                return "n/a"
+            try:
+                specs = p.get("specs_json") or {}
+                top = " | ".join(f"{k}: {v}" for k, v in list(specs.items())[:6])
+            except Exception:
+                top = ""
+            rs = p.get("review_summary") or {}
+            pros = " | ".join(rs.get("pros", [])[:3]) or "n/a"
+            cons = " | ".join(rs.get("cons", [])[:3]) or "n/a"
+            return (f"- Title: {p.get('title', 'n/a')}\n"
+                    f"- Brand: {p.get('brand', 'n/a')} | Price: {p.get('price_inr', 'n/a')} INR\n"
+                    f"- EMI available: {p.get('emi_available')}\n"
+                    f"- Shipping: {p.get('shipping_timeline', 'n/a')}\n"
+                    f"- Rating: {p.get('rating', 'n/a')}/5 from {p.get('review_count', 'n/a')} reviews\n"
+                    f"- Key specs: {top or 'n/a'}\n"
+                    f"- Review pros: {pros}\n"
+                    f"- Review cons: {cons}")
+
+        sim_block = ""
+        if similar:
+            lines = []
+            for s in similar:
+                lines.append(f"- {s.get('title', '?')} — {s.get('price_inr', '?')} INR, "
+                             f"rating {s.get('rating', '?')}, EMI {'yes' if s.get('emi_available') else 'no'}, "
+                             f"delivery {s.get('shipping_timeline', '?')}")
+            sim_block = "Similar products under comparison:\n" + "\n".join(lines)
+
+        src_block = "\n".join(f"{s['n']}. {s['source']}" for s in (sources or []))
+
+        hist_block = ""
+        if history:
+            hist_block = "Conversation so far:\n" + "\n".join(
+                f"- {'Customer' if h.get('role') == 'user' else 'You'}: {h.get('text', '')}"
+                for h in history[-6:]
+            )
+
+        mode_hint = {
+            "compare": "The customer is deciding between products. Compare them honestly and recommend the best fit for typical needs; you may highlight trade-offs.",
+            "support": "The customer needs help (payments, delivery, returns, or a human). Reassure, be concrete, and give exact next steps.",
+            "product": "The customer asks about a specific product. Answer from the given facts only.",
+        }.get(mode, "Answer from the given facts only.")
+
+        prompt = f"""You are the CartFlip shopping assistant in a live storefront drawer. Be warm, concise, and 100% grounded in the facts below — NEVER invent prices, specs, reviews, or policies. If a fact is not provided, say so honestly and offer the next best step.
+
+{mode_hint}
+
+Facts:
+{_fmt(product)}
+{sim_block}
+
+Citation sources you may reference inline as [1], [2], … exactly as numbered:
+{src_block}
+
+{hist_block}
+
+Customer's message: {message}
+
+Rules:
+- Answer in plain markdown: **bold** for the key point, "- " bullet lists where useful. No headings.
+- Put the most useful answer first; keep it under ~90 words unless the customer asked for detail.
+- Cite inline with [n] right after any claim that comes from a source (e.g. "...on no-cost EMI [1]"). Use at most 2-3 citations.
+- Never use citations for generic advice.
+- If the question is about your behavior/explainability (why an assist appeared, risk models), explain: the storefront runs a risk model + root-cause classifier, one assist per cart epoch, and every assist is logged with a user response and action trail."""
+
+        return self._call_gemini_stateless(prompt)
 
     # MASTER ORCHESTRATION PIPELINE
     def run(self, raw_session: dict, demo_mode: bool = False,

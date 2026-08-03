@@ -94,6 +94,30 @@ class AdminExplainRequest(BaseModel):
     session: dict  # {"session_id_hash", risk proba, cause, conf, shap, engineered dict…}
     product_context: dict | None = None
 
+class ChatRequest(BaseModel):
+    message: str
+    mode: str = "product"  # compare | support | product
+    product: dict | None = None
+    similar: list | None = None
+    history: list | None = None  # [{"role": "user"|"assistant", "text": …}]
+    sources: list | None = None  # [{"n": 1, "source": "…"}]
+
+@app.post("/api/chat")
+def chat(req: ChatRequest):
+    """Grounded Gemini assistant chat for the storefront drawer. Stateless
+    single-turn generation with inline citation markers; returns
+    {"reply": str | None, "source": "gemini"|"unavailable"} — the storefront
+    falls back to deterministic answers when Gemini is down."""
+    try:
+        text = pipeline.chat_answer(
+            req.message, req.mode, req.product, req.similar, req.history, req.sources
+        )
+        if text is None:
+            return {"reply": None, "source": "unavailable"}
+        return {"reply": text.strip(), "source": "gemini"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 @app.post("/api/explain_admin")
 def explain_admin(req: AdminExplainRequest):
     """On-demand Gemini analyst explanation of a previously evaluated session.
