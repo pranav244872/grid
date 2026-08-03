@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import { api, fmtINR, setPriceAlert, removePreview, removeCartItem } from "../api";
+import { api, fmtINR, setPriceAlert, minVisible, removePreview, removeCartItem } from "../api";
 import { useCart } from "../components/CartProvider";
 import ChatPanel from "../components/ChatPanel";
 import { useSession } from "../components/SessionState";
@@ -240,7 +240,7 @@ export default function Product() {
   const [alertDone, setAlertDone] = useState(false);
   const [deliveryLoading, setDeliveryLoading] = useState(false);
   const { count: cartCount, refresh: refreshCart } = useCart();
-  const { openDelivery, openRemoveModal } = useSession();
+  const { openDelivery, openRemoveModal, setRemoveLoading } = useSession();
 
   // Delivery Learn More: an intervention for this epoch means the button is NOT
   // an intervention trigger — it opens the delivery details modal directly.
@@ -317,10 +317,13 @@ export default function Product() {
 
   const remove = async () => {
     // Gate full-line removals (qty 1 → 0) through the RC_PRICE preview; the
-    // modal blocks the removal and only deletes on resolution.
+    // modal blocks the removal and only deletes on resolution. When the
+    // preview yields no modal, the remove still evaluates normally
+    // (skip_eval=false) so the epoch's single intervention can fire on it.
     if (cartQty === 1) {
+      setRemoveLoading(true);
       try {
-        const r = await removePreview(sku);
+        const r = await minVisible(removePreview(sku));
         if (r.modal) {
           openRemoveModal(r.modal, () => {
             refreshCart();
@@ -332,12 +335,13 @@ export default function Product() {
           });
           return;
         }
-        await removeCartItem(sku, true);
+        await removeCartItem(sku, false);
         setCartQty(0);
         setInCart(false);
         refreshCart();
         return;
       } catch (e) { /* fall through */ }
+      finally { setRemoveLoading(false); }
     }
     try {
       await api("/cart/remove", { method: "POST", body: { sku_id: sku } });

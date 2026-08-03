@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, fmtINR, removePreview, removeCartItem } from "../api";
+import { api, fmtINR, cartTotal, minVisible, removePreview, removeCartItem } from "../api";
 import { useCart } from "../components/CartProvider";
 import InterventionPanel from "../components/InterventionPanel";
 import PaymentModal from "../components/PaymentModal";
@@ -55,6 +55,47 @@ function CartLine({ item, onAdd, onRemove }) {
   );
 }
 
+function CartSkeleton() {
+  return (
+    <div className="page ct-page" aria-busy="true" aria-label="Loading your shopping bag">
+      <nav className="ct-crumb"><span className="skl skl-crumb" /></nav>
+      <header className="ct-head">
+        <div className="ct-skl-title-wrap">
+          <span className="skl skl-head" />
+          <span className="skl skl-sub" />
+        </div>
+        <span className="skl skl-count" />
+      </header>
+      <div className="ct-layout">
+        <div className="ct-main-col">
+          <div className="ct-skl-list">
+            {[0, 1].map((n) => (
+              <div key={n} className="ct-skl-line">
+                <span className="skl ct-skl-thumb" />
+                <div className="ct-skl-info">
+                  <span className="skl ct-skl-1" />
+                  <span className="skl ct-skl-2" />
+                  <span className="skl ct-skl-3" />
+                </div>
+                <span className="skl ct-skl-price" />
+              </div>
+            ))}
+          </div>
+        </div>
+        <aside className="ct-side">
+          <div className="ct-skl-card">
+            <span className="skl ct-skl-1" />
+            <span className="skl ct-skl-2" />
+            <span className="skl ct-skl-3" />
+            <span className="skl ct-skl-total" />
+            <span className="skl ct-skl-btn" />
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
 export default function Cart() {
   const [cart, setCart] = useState(null);
   const [orderId, setOrderId] = useState(null);
@@ -85,18 +126,22 @@ export default function Cart() {
   };
   const remove = async (sku) => {
     // Full-line removals go through the RC_PRICE gate: if the verdict blocks,
-    // a modal opens and the item is NOT deleted until it resolves.
+    // a modal opens and the item is NOT deleted until it resolves. skip_eval
+    // is only set when a modal was shown (its evaluation already ran); a plain
+    // remove must re-evaluate so the epoch's single intervention can still fire.
     const line = cart?.items?.find((i) => i.sku_id === sku);
     let previewed = false;
     if (line && line.qty === 1) {
+      setRemoveLoading(true);
       try {
-        const r = await removePreview(sku);
-        previewed = true;
+        const r = await minVisible(removePreview(sku));
         if (r.modal) {
+          previewed = true;
           openRemoveModal(r.modal, load);
           return;
         }
       } catch (e) { /* fall through to a plain remove */ }
+      finally { setRemoveLoading(false); }
     }
     await removeCartItem(sku, previewed).catch(() => {});
     load();
@@ -106,7 +151,7 @@ export default function Cart() {
     load();
   };
   const openChat = (mode, skuId, title) => setChat({ mode, skuId, title });
-  const { openDelivery, openRemoveModal } = useSession();
+  const { openDelivery, openRemoveModal, setRemoveLoading } = useSession();
 
   if (orderId) {
     return (
@@ -125,7 +170,7 @@ export default function Cart() {
     );
   }
 
-  if (!cart) return <div className="page">Loading…</div>;
+  if (!cart) return <CartSkeleton />;
 
   return (
     <div className="page ct-page">
@@ -190,7 +235,7 @@ export default function Cart() {
               onOpenDelivery={openDelivery} onRetryPayment={() => setPayOpen(true)} />
             <div className="ct-summary">
               <h3>Order Summary</h3>
-              <div className="ct-sum-row"><span>Subtotal ({cart.count} items)</span><span>{fmtINR(cart.total)}</span></div>
+              <div className="ct-sum-row"><span>Subtotal ({cart.count} items)</span><span>{fmtINR(cartTotal(cart))}</span></div>
               <div className="ct-sum-row"><span>Delivery</span><span className="ct-free">FREE</span></div>
               {cart.items.some((i) => i.emi_enabled === 1) && (
                 <div className="ct-sum-row ct-sum-emi">
@@ -199,7 +244,7 @@ export default function Cart() {
                 </div>
               )}
               <div className="ct-sum-divider" />
-              <div className="ct-sum-total"><span>Total</span><span>{fmtINR(cart.total)}</span></div>
+              <div className="ct-sum-total"><span>Total</span><span>{fmtINR(cartTotal(cart))}</span></div>
 
               {error && <div className="ct-error">{error}</div>}
               <button className="ct-btn-cta ct-btn-block" disabled={cart.count === 0} onClick={() => setPayOpen(true)}>

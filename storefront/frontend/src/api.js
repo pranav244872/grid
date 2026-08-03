@@ -119,6 +119,18 @@ export async function api(path, { method = "GET", body } = {}) {
 
 export const fmtINR = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");
 
+// Effective cart total derived from the line items, not the server's total.
+// EMI-enabled lines are priced at 1-of-3 instalments (emi_price_inr); a stale
+// backend that omits it cannot inflate the displayed total.
+export const cartTotal = (cart) => {
+  if (!cart?.items?.length) return 0;
+  const sum = cart.items.reduce(
+    (s, i) => s + (i.emi_price_inr ?? i.price_inr) * i.qty,
+    0
+  );
+  return Math.round(sum * 100) / 100;
+};
+
 export const respondToIntervention = (interventionId, response, action, payload) =>
   api("/session/intervention/respond", { method: "POST", body: { intervention_id: interventionId, response, action, payload } });
 
@@ -136,6 +148,11 @@ export const cancelChat = () =>
 
 export const applyEmi = (skuId) =>
   api("/cart/emi", { method: "POST", body: { sku_id: skuId } });
+
+// Resolves to the promise's value but never settles before `ms` has passed —
+// keeps blocking loading overlays from flashing when a call is near-instant.
+export const minVisible = (promise, ms = 350) =>
+  Promise.all([promise, new Promise((r) => setTimeout(r, ms))]).then(([v]) => v);
 
 export const removePreview = (skuId) =>
   api("/cart/remove-preview", { method: "POST", body: { sku_id: skuId } });

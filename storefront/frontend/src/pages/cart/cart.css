@@ -329,3 +329,38 @@
 }
 
 
+
+/* ═══ Cart skeleton (initial load) ═══ */
+.skl { position: relative; overflow: hidden; background: #e9ecf1; border-radius: 8px; display: block; }
+.skl::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  animation: sklShimmer 1.15s ease-in-out infinite;
+}
+@keyframes sklShimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
+.skl-crumb { width: 150px; height: 20px; }
+.skl-head { width: 230px; height: 32px; }
+.skl-sub { width: 300px; height: 15px; }
+.skl-count { width: 90px; height: 24px; align-self: flex-start; }
+
+.ct-skl-title-wrap { display: flex; flex-direction: column; gap: 10px; }
+.ct-skl-list { display: flex; flex-direction: column; gap: 18px; }
+.ct-skl-line {
+  display: flex; align-items: center; gap: 18px; padding: 18px 20px;
+  background: rgba(255, 255, 255, 0.94); border: 1px solid var(--color-faint-border);
+  border-radius: var(--radius-cards); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.04);
+}
+.ct-skl-thumb { width: 84px; height: 84px; border-radius: 14px; flex: none; }
+.ct-skl-info { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+.ct-skl-1 { width: 42%; height: 14px; }
+.ct-skl-2 { width: 68%; height: 12px; }
+.ct-skl-3 { width: 30%; height: 12px; }
+.ct-skl-price { width: 96px; height: 20px; flex: none; }
+.ct-skl-card {
+  display: flex; flex-direction: column; gap: 12px; padding: 24px;
+  background: rgba(255, 255, 255, 0.94); border: 1px solid var(--color-faint-border);
+  border-radius: var(--radius-cards);
+}
+.ct-skl-total { width: 60%; height: 20px; margin-top: 6px; }
+.ct-skl-btn { width: 100%; height: 48px; border-radius: var(--radius-pills); margin-top: 6px; }

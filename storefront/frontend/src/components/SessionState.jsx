@@ -20,6 +20,8 @@ const SessionCtx = createContext({
   removeModal: null,
   openRemoveModal: () => {},
   closeRemoveModal: () => {},
+  removeLoading: false,
+  setRemoveLoading: () => {},
 });
 
 const MAX_TOASTS = 3;
@@ -33,6 +35,7 @@ export function SessionProvider({ children }) {
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [delivery, setDelivery] = useState(null); // { sku, title }
   const [removeModal, setRemoveModal] = useState(null); // { payload, onResolved }
+  const [removeLoading, setRemoveLoading] = useState(false); // blocking removal-preview overlay
   const wsRef = useRef(null);
   const lastLoggedState = useRef(null);
   const dismissedRef = useRef(new Set()); // ids that must never resurrect on poll echo
@@ -243,6 +246,8 @@ export function SessionProvider({ children }) {
         removeModal,
         openRemoveModal: (payload, onResolved) => setRemoveModal({ payload, onResolved }),
         closeRemoveModal: () => setRemoveModal(null),
+        removeLoading,
+        setRemoveLoading,
       }}
     >
       {children}

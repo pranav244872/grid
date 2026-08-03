@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { checkoutCart, fmtINR, respondToIntervention } from "../api";
+import { checkoutCart, fmtINR, cartTotal, respondToIntervention } from "../api";
 
 /**
  * Payment modal: method select → processing → success (SVG check + confetti)
@@ -107,7 +107,7 @@ export default function PaymentModal({ cart, onSuccess, onFail, onClose, onOpenC
               <h3>Secure checkout</h3>
               <button className="pay-close" onClick={onClose} aria-label="Close">×</button>
             </div>
-            <div className="pay-total">{fmtINR(cart.total)} <span className="pay-total-sub">{cart.count} item{cart.count !== 1 ? "s" : ""}</span></div>
+            <div className="pay-total">{fmtINR(cartTotal(cart))} <span className="pay-total-sub">{cart.count} item{cart.count !== 1 ? "s" : ""}</span></div>
             {emiCount > 0 && (
               <div className="pay-emi-plan">
                 <span className="icon">schedule</span>
@@ -133,7 +133,7 @@ export default function PaymentModal({ cart, onSuccess, onFail, onClose, onOpenC
                 <span>Simulate payment failure (demo)</span>
               </label>
             )}
-            <button className="pay-cta" onClick={pay}>Pay {fmtINR(cart.total)}</button>
+            <button className="pay-cta" onClick={pay}>Pay {fmtINR(cartTotal(cart))}</button>
           </>
         )}
 

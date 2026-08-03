@@ -6,6 +6,7 @@ import InterventionPanel from "../InterventionPanel";
 import ChatPanel from "../ChatPanel";
 import DeliveryModal from "../DeliveryModal";
 import RemoveModal from "../modals/RemoveModal";
+import RemoveLoading from "../modals/RemoveLoading";
 
 /* ── Global Chrome: intervention toasts + chat drawer + delivery/payment modals ── */
 export default function GlobalChrome() {
@@ -13,7 +14,7 @@ export default function GlobalChrome() {
   const loc = useLocation();
   const nav = useNavigate();
   const { priceAlert, clearPriceAlert, delivery, openDelivery, closeDelivery,
-    removeModal, closeRemoveModal } = useSession();
+    removeModal, closeRemoveModal, removeLoading } = useSession();
   const [chat, setChat] = useState(null);
 
   const canAssist = u && u.role !== "admin" && loc.pathname !== "/login"
@@ -67,6 +68,7 @@ export default function GlobalChrome() {
         <RemoveModal modal={removeModal.payload} onClose={closeRemoveModal}
           onResolved={removeModal.onResolved} />
       )}
+      {removeLoading && <RemoveLoading show={removeLoading} />}
     </>
   );
 }

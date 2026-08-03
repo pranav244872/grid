@@ -503,6 +503,18 @@ def _evaluate(session_id: str, trigger: str, user_id: int,
             "anchor_product": (product_ctx or {}).get("anchor_product") or None,
         }
 
+        # Removal-triggered widgets: the item is already gone — the standard
+        # "your cart is safe" copy would lie. Use removal-aware body instead.
+        removal_body = None
+        if trigger == "remove_from_cart" and at_risk:
+            title = (product_ctx or {}).get("title") or ""
+            words = title.split("(")[0].strip().split()
+            short = " ".join(words[:4]) + ("…" if len(words) > 4 else "") if words else "this item"
+            removal_body = (
+                f"Changed your mind? {short} is a quick search away — "
+                "and we'll flag you the moment its price drops."
+            )
+
         if not at_risk:
             # Organic / not at risk: verdict recorded, nothing shown.
             _upsert_decision(conn, session_id, {**base, "state": STATE_ALL_CLEAR,
@@ -511,21 +523,23 @@ def _evaluate(session_id: str, trigger: str, user_id: int,
             # For other triggers, epoch stays open to allow re-evaluation.
         elif guardrail or (confidence is not None and confidence < 0.60):
             # Genuine low-confidence guardrail: honest soft nudge.
+            body = removal_body or GUARDRAIL_COPY["body"]
             iv_id = _upsert_intervention(conn, session_id, ts, cause, base["explanation"],
-                                         GUARDRAIL_COPY["headline"], GUARDRAIL_COPY["body"],
+                                         GUARDRAIL_COPY["headline"], body,
                                          features_json=json.dumps(feats) if feats else None,
                                          shap_drivers=result.get("shap_drivers"),
                                          decision_source=decision_source, cart_epoch=epoch)
             _upsert_decision(conn, session_id, {**base, "state": STATE_GUARDRAIL,
-                                                **GUARDRAIL_COPY,
+                                                "headline": GUARDRAIL_COPY["headline"],
+                                                "body": body,
                                                 "intervention_id": iv_id}, epoch)
             # Phase 1: Single intervention per epoch — close after any at-risk verdict.
             _mark_closed(session_id, epoch)
         else:
             # Specific cause with high confidence.
+            body = removal_body or result.get("intervention_body")
             iv_id = _upsert_intervention(conn, session_id, ts, cause, base["explanation"],
-                                         result.get("intervention_headline"),
-                                         result.get("intervention_body"),
+                                         result.get("intervention_headline"), body,
                                          features_json=json.dumps(feats) if feats else None,
                                          shap_drivers=result.get("shap_drivers"),
                                          decision_source=decision_source, cart_epoch=epoch)
@@ -536,7 +550,7 @@ def _evaluate(session_id: str, trigger: str, user_id: int,
             )
             _upsert_decision(conn, session_id, {**base, "state": STATE_SPECIFIC,
                                                 "headline": result.get("intervention_headline"),
-                                                "body": result.get("intervention_body"),
+                                                "body": body,
                                                 "intervention_id": iv_id}, epoch)
             # Phase 1: Single intervention per epoch — close after any at-risk verdict.
             _mark_closed(session_id, epoch)
@@ -711,8 +725,10 @@ def monthly_emi(price_inr: float) -> int:
 
 def preview_remove_intervention(user_id: int, session_id: str, sku_id: str) -> dict | None:
     """Synchronous RC_PRICE removal gate (blocking modal). Evaluates BEFORE the
-    item is deleted; the frontend only performs the real remove after the modal
-    resolves. Returns a modal payload when the removal should be blocked
+    item is deleted — with the removal counted as if it already happened (temp
+    in-transaction event), so the verdict matches the real post-delete eval;
+    the frontend only performs the real remove after the modal resolves.
+    Returns a modal payload when the removal should be blocked
     (at-risk + RC_PRICE cause). The 0.60 confidence guardrail gate is
     deliberately bypassed here: the guardrail exists to avoid wrong-copy
     widgets, but the modal copy is removal-context-specific, so a low-
@@ -736,7 +752,20 @@ def preview_remove_intervention(user_id: int, session_id: str, sku_id: str) -> d
         anchor = _session_anchor(conn, session_id, epoch_start_ts)
         if anchor is None:
             return None
-        feats = features.compute_features(conn, session_id, anchor, _now_ms())
+
+        # Evaluate the session AS IF the removal already happened: the removal
+        # is the strongest at-risk signal and the real post-delete eval sees it
+        # — the preview must produce the same verdict. The temp event lives in
+        # this transaction only (deleted before any commit, so it never persists
+        # when the modal's keep-path resolves).
+        now = _now_ms()
+        cur = conn.execute(
+            "INSERT INTO session_events (session_id, user_id, event_type, sku_id, ts_epoch_ms) "
+            "VALUES (?, ?, 'remove_from_cart', ?, ?)",
+            (session_id, user_id, sku_id, now),
+        )
+        feats = features.compute_features(conn, session_id, anchor, now)
+        conn.execute("DELETE FROM session_events WHERE id = ?", (cur.lastrowid,))
         if feats is None:
             return None
         product_ctx = _product_context(conn, session_id, anchor)
@@ -745,7 +774,10 @@ def preview_remove_intervention(user_id: int, session_id: str, sku_id: str) -> d
         except Exception as e:
             logger.error("[%s] remove-preview evaluate failed: %s — plain remove", session_id[:12], e)
             return None
+        # Admin trail: preview evals were invisible before — log every one.
+        _log_eval_row(conn, session_id, "remove_preview", result)
         if not bool(result.get("at_risk")) or result.get("root_cause_id", "RC_GENERIC") != "RC_PRICE":
+            conn.commit()  # persist the eval trail only; no intervention rows pending
             return None
 
         # ── Modal path: the epoch's single intervention ──
