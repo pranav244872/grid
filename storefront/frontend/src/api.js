@@ -118,3 +118,35 @@ export async function api(path, { method = "GET", body } = {}) {
 }
 
 export const fmtINR = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");
+
+export const respondToIntervention = (interventionId, response, action, payload) =>
+  api("/session/intervention/respond", { method: "POST", body: { intervention_id: interventionId, response, action, payload } });
+
+export const startChat = (mode, skuId) =>
+  api("/chat/start", { method: "POST", body: { mode, sku_id: skuId } });
+
+export const compareProducts = (skuId) =>
+  api("/chat/compare", { method: "POST", body: { mode: "compare", sku_id: skuId } });
+
+export const sendChat = (message) =>
+  api("/chat/message", { method: "POST", body: { message } });
+
+export const cancelChat = () =>
+  api("/chat/cancel", { method: "POST", body: {} });
+
+export const applyEmi = (skuId) =>
+  api("/cart/emi", { method: "POST", body: { sku_id: skuId } });
+
+export const removePreview = (skuId) =>
+  api("/cart/remove-preview", { method: "POST", body: { sku_id: skuId } });
+
+export const removeCartItem = (skuId, skipEval) =>
+  api("/cart/remove", { method: "POST", body: { sku_id: skuId, skip_eval: !!skipEval } });
+
+export const checkoutCart = (paymentMethod, simulateFailure) =>
+  api("/cart/checkout", { method: "POST", body: { payment_method: paymentMethod, simulate_failure: simulateFailure } });
+
+export const setPriceAlert = (skuId, targetPriceInr) =>
+  api("/price_alerts", { method: "POST", body: { sku_id: skuId, target_price_inr: targetPriceInr } });
+
+export const getPriceAlerts = () => api("/price_alerts");

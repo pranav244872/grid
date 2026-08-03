@@ -176,17 +176,6 @@ function SortBar({ sort, onChange, count, label, categories, category, onCategor
           </button>
         ))}
       </div>
-      {categories && categories.length > 0 && (
-        <div className="sh-filter-select-wrap">
-          <span className="icon">filter_list</span>
-          <select value={category || ""} onChange={(e) => onCategoryChange(e.target.value)} className="sh-category-select">
-            <option value="">All Categories</option>
-            {categories.map((c) => (
-              <option key={c} value={c}>{c}</option>
-            ))}
-          </select>
-        </div>
-      )}
       {count != null && <span className="sh-sort-count">{count} items</span>}
     </div>
   );

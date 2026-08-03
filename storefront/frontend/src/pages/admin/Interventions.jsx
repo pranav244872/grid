@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../api";
 
-const FILTERS = ["all", "clicked", "converted", "pending", "dismissed", "ignored"];
+const FILTERS = ["all", "converted", "interacted", "pending", "ignored"];
 
 export default function Interventions() {
   const nav = useNavigate();
@@ -52,9 +52,8 @@ export default function Interventions() {
       {ov && (
         <div className="ad-stat-grid">
           <div className="ad-stat"><div className="ad-stat-value">{shown}</div><div className="ad-stat-label">Shown</div></div>
-          <div className="ad-stat ad-stat-good"><div className="ad-stat-value">{(resp.clicked || 0) + (resp.converted || 0)}</div><div className="ad-stat-label">Clicked + converted</div><div className="ad-stat-sub">{ov.click_through_rate}</div></div>
+          <div className="ad-stat ad-stat-good"><div className="ad-stat-value">{resp.interacted || 0}</div><div className="ad-stat-label">Interacted</div><div className="ad-stat-sub">engaged, no checkout yet</div></div>
           <div className="ad-stat"><div className="ad-stat-value">{resp.converted || 0}</div><div className="ad-stat-label">Converted</div></div>
-          <div className="ad-stat"><div className="ad-stat-value">{resp.dismissed || 0}</div><div className="ad-stat-label">Dismissed</div></div>
           <div className="ad-stat"><div className="ad-stat-value">{resp.ignored || 0}</div><div className="ad-stat-label">Ignored</div></div>
         </div>
       )}
@@ -76,10 +75,10 @@ export default function Interventions() {
       <div className="ad-card ad-table-wrap">
         <table className="ad-table">
           <thead>
-            <tr><th>Time</th><th>Session</th><th>Cause</th><th>Popup headline</th><th>Copy</th><th>Response</th><th></th></tr>
+            <tr><th>Time</th><th>Session</th><th>Cause</th><th>Popup headline</th><th>Copy</th><th>Response</th><th>Actions</th><th></th></tr>
           </thead>
           <tbody>
-            {filtered.length === 0 && <tr><td colSpan={7} className="ad-empty">No interventions match.</td></tr>}
+            {filtered.length === 0 && <tr><td colSpan={8} className="ad-empty">No interventions match.</td></tr>}
             {filtered.map((i) => (
               <tr key={i.id}
                   className="ad-row-link"
@@ -93,6 +92,13 @@ export default function Interventions() {
                 <td className="ad-td-strong">{i.headline || "—"}</td>
                 <td className="ad-td-mute">{i.llm_used ? "gemini" : "static"}</td>
                 <td><span className="ad-chip">{i.user_response || "pending"}</span></td>
+                <td className="ad-td-mute">
+                  {i.actions && i.actions.length > 0
+                    ? i.actions.map((a, idx) => (
+                        <span key={idx} className="ad-chip">{a.action}</span>
+                      ))
+                    : "—"}
+                </td>
                 <td className="ad-link">Open →</td>
               </tr>
             ))}

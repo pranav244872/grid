@@ -1,21 +1,10 @@
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import { api, fmtINR } from "../api";
+import { api, fmtINR, setPriceAlert, removePreview, removeCartItem } from "../api";
 import { useCart } from "../components/CartProvider";
-
-function Stars({ rating, size = 13 }) {
-  const stars = [];
-  for (let i = 1; i <= 5; i++) {
-    const full = rating >= i - 0.25;
-    const half = !full && rating >= i - 0.75;
-    stars.push(
-      <span key={i} style={{ fontSize: size, color: full || half ? "#f9a825" : "#d0d0d0" }}>
-        {full ? "★" : half ? "⯨" : "☆"}
-      </span>
-    );
-  }
-  return <span>{stars}</span>;
-}
+import ChatPanel from "../components/ChatPanel";
+import { useSession } from "../components/SessionState";
+import Stars from "../lib/stars";
 
 function RatingBars({ sku, rating, reviewCount }) {
   // Deterministic pseudo-distribution so the bars look real but stable per SKU.
@@ -215,6 +204,28 @@ function useProductImages(sku_id, defaultUrl, category) {
   return images;
 }
 
+function ProductSkeleton() {
+  return (
+    <div className="page pd-page pd-skeleton-page">
+      <div className="chat-shimmer" style={{ width: "220px", height: "14px", marginBottom: "24px", borderRadius: "6px" }} />
+      <div className="pd-top">
+        <div className="pd-gallery">
+          <div className="pd-hero-wrap">
+            <div className="chat-shimmer" style={{ width: "100%", aspectRatio: "1/1", borderRadius: "28px" }} />
+          </div>
+        </div>
+        <div className="pd-info">
+          <div className="chat-shimmer" style={{ width: "70px", height: "12px", marginBottom: "12px", borderRadius: "4px" }} />
+          <div className="chat-shimmer" style={{ width: "90%", height: "32px", marginBottom: "16px", borderRadius: "8px" }} />
+          <div className="chat-shimmer" style={{ width: "140px", height: "16px", marginBottom: "24px", borderRadius: "6px" }} />
+          <div className="chat-shimmer" style={{ width: "180px", height: "40px", marginBottom: "32px", borderRadius: "8px" }} />
+          <div className="chat-shimmer" style={{ width: "100%", height: "52px", borderRadius: "9999px" }} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Product() {
   const { sku } = useParams();
   const [p, setP] = useState(null);
@@ -223,7 +234,28 @@ export default function Product() {
   const [adding, setAdding] = useState(false);
   const [activeImgIndex, setActiveImgIndex] = useState(0);
   const [offersOpen, setOffersOpen] = useState(false);
+  const [chat, setChat] = useState(null);
+  const [alertOpen, setAlertOpen] = useState(false);
+  const [alertTarget, setAlertTarget] = useState("");
+  const [alertDone, setAlertDone] = useState(false);
+  const [deliveryLoading, setDeliveryLoading] = useState(false);
   const { count: cartCount, refresh: refreshCart } = useCart();
+  const { openDelivery, openRemoveModal } = useSession();
+
+  // Delivery Learn More: an intervention for this epoch means the button is NOT
+  // an intervention trigger — it opens the delivery details modal directly.
+  // Only with no intervention yet does the click act as the RC_DELIVERY trigger
+  // (backend decides; the toast then pops via WS).
+  const learnMoreDelivery = async () => {
+    try {
+      const res = await api(`/products/${sku}/delivery_info`, { method: "POST" });
+      if (!res?.triggered) {
+        openDelivery(sku, p?.title || sku);
+      }
+    } catch (e) {
+      openDelivery(sku, p?.title || sku);
+    }
+  };
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -284,6 +316,29 @@ export default function Product() {
   };
 
   const remove = async () => {
+    // Gate full-line removals (qty 1 → 0) through the RC_PRICE preview; the
+    // modal blocks the removal and only deletes on resolution.
+    if (cartQty === 1) {
+      try {
+        const r = await removePreview(sku);
+        if (r.modal) {
+          openRemoveModal(r.modal, () => {
+            refreshCart();
+            api("/cart").then((c) => {
+              const it = c.items?.find((i) => i.sku_id === sku);
+              setInCart(!!it);
+              setCartQty(it ? it.qty : 0);
+            }).catch(() => {});
+          });
+          return;
+        }
+        await removeCartItem(sku, true);
+        setCartQty(0);
+        setInCart(false);
+        refreshCart();
+        return;
+      } catch (e) { /* fall through */ }
+    }
     try {
       await api("/cart/remove", { method: "POST", body: { sku_id: sku } });
       setCartQty((q) => {
@@ -295,9 +350,16 @@ export default function Product() {
     } catch (e) { /* fail-open */ }
   };
 
+  const doAlert = async () => {
+    const t = parseFloat(alertTarget);
+    if (!Number.isFinite(t) || t <= 0) return;
+    await setPriceAlert(sku, t).catch(() => {});
+    setAlertDone(true);
+  };
+
   const productImages = useProductImages(p?.sku_id, p?.image_url, p?.category);
 
-  if (!p) return <div className="page">Loading…</div>;
+  if (!p) return <ProductSkeleton />;
 
   const similar = p.similar_products || [];
   const monthly = Math.round(p.price_inr / 3);
@@ -346,7 +408,6 @@ export default function Product() {
 
         {/* ── Buy box ── */}
         <div className="pd-buybox">
-          <div className="pd-brand-pill">{p.brand}</div>
           <h1 className="pd-title">{p.title}</h1>
 
           <div className="pd-rate-row">
@@ -401,10 +462,22 @@ export default function Product() {
               <button
                 className="pd-delivery-learn-more"
                 onClick={() => {
-                  api(`/products/${sku}/delivery_info`, { method: "POST" }).catch(() => {});
+                  setDeliveryLoading(true);
+                  setTimeout(() => {
+                    learnMoreDelivery();
+                    setDeliveryLoading(false);
+                  }, 280);
                 }}
+                disabled={deliveryLoading}
               >
-                Learn More
+                {deliveryLoading ? (
+                  <span className="btn-spin" style={{ width: 14, height: 14 }} />
+                ) : (
+                  <>
+                    <span>Details</span>
+                    <span className="icon" style={{ fontSize: 16 }}>chevron_right</span>
+                  </>
+                )}
               </button>
             </div>
             <div className="pd-svc-row">
@@ -431,6 +504,14 @@ export default function Product() {
                 {adding ? "Adding…" : "Add to Cart"}
               </button>
             )}
+            <button
+              className="pd-ai-ask-pill"
+              title="Ask CartFlip AI assistant about specifications, warranty, or fit"
+              onClick={() => setChat({ mode: "product", skuId: sku, title: p.title })}
+            >
+              <span className="icon pd-sparkle-icon">auto_awesome</span>
+              <span>Ask AI</span>
+            </button>
           </div>
         </div>
       </div>
@@ -463,6 +544,11 @@ export default function Product() {
             {similar.map((s) => <SimCard key={s.sku_id} s={s} />)}
           </div>
         </section>
+      )}
+
+      {chat && (
+        <ChatPanel mode={chat.mode} skuId={chat.skuId} title={chat.title}
+          onClose={() => setChat(null)} />
       )}
     </div>
   );

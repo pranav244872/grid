@@ -58,12 +58,14 @@ export default function Overview() {
   const resp = ov?.responses || {};
   const funnel = [
     { k: "shown", label: "Shown", v: ov?.interventions_shown ?? 0 },
-    { k: "clicked", label: "Clicked", v: resp.clicked || 0 },
+    { k: "interacted", label: "Interacted", v: resp.interacted || 0 },
     { k: "converted", label: "Converted", v: resp.converted || 0 },
-    { k: "dismissed", label: "Dismissed", v: resp.dismissed || 0 },
     { k: "ignored", label: "Ignored", v: resp.ignored || 0 },
   ];
   const funnelMax = Math.max(1, ov?.interventions_shown || 0);
+
+  const perCause = ov?.per_cause_rates || {};
+  const causeRows = Object.entries(perCause);
 
   return (
     <>
@@ -76,7 +78,7 @@ export default function Overview() {
         <StatCard label="Evaluations" value={ov?.total_evaluations} sub="ML decisions made" />
         <StatCard label="At-risk sessions" value={ov?.at_risk_count} tone={ov?.at_risk_count > 0 ? "warn" : ""} sub="flagged by Model A" />
         <StatCard label="Interventions shown" value={ov?.interventions_shown} sub="popups delivered" />
-        <StatCard label="Engagement (CTR)" value={ov?.click_through_rate} tone="good" sub="clicked + converted" />
+        <StatCard label="Engagement (CTR)" value={ov?.click_through_rate} tone="good" sub="interacted + converted" />
         <StatCard label="Guardrail rate" value={ov ? `${ov.guardrail_rate}%` : "—"} sub="low-confidence nudges" />
         <StatCard label="AI explanations"
           value={ov ? ov.llm_calls : undefined}
@@ -86,7 +88,7 @@ export default function Overview() {
       <div className="ad-grid-2">
         <section className="ad-card">
           <h2 className="ad-card-title">Outcome funnel</h2>
-          <p className="ad-card-sub">What happened to interventions we showed</p>
+          <p className="ad-card-sub">3-state: converted (epoch checkout) &gt; interacted (engaged) &gt; ignored</p>
           <div className="ad-funnel">
             {funnel.map((f) => (
               <div className="ad-funnel-row" key={f.k}>
@@ -106,6 +108,35 @@ export default function Overview() {
           {ov && <CauseBars breakdown={ov.root_cause_breakdown} />}
         </section>
       </div>
+
+      {causeRows.length > 0 && (
+        <section className="ad-card">
+          <h2 className="ad-card-title">Conversion by cause</h2>
+          <p className="ad-card-sub">
+            Per-cause conversion rates. Note: RC_LOW_INTENT alerts are designed to end at
+            “interacted” — their payoff is a deferred cart return, not an in-epoch checkout.
+          </p>
+          <div className="ad-table-wrap">
+            <table className="ad-table">
+              <thead>
+                <tr><th>Cause</th><th>Shown</th><th>Converted</th><th>Interacted</th><th>Ignored</th><th>Conversion</th></tr>
+              </thead>
+              <tbody>
+                {causeRows.map(([cause, c]) => (
+                  <tr key={cause}>
+                    <td className="ad-td-strong">{cause}</td>
+                    <td>{c.shown}</td>
+                    <td>{c.converted}</td>
+                    <td>{c.interacted}</td>
+                    <td>{c.ignored}</td>
+                    <td><span className="ad-chip ad-chip-good">{c.conversion_rate}%</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <section className="ad-card">
         <h2 className="ad-card-title">Live activity</h2>

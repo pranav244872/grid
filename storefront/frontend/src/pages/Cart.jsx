@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, fmtINR } from "../api";
+import { api, fmtINR, removePreview, removeCartItem } from "../api";
 import { useCart } from "../components/CartProvider";
 import InterventionPanel from "../components/InterventionPanel";
+import PaymentModal from "../components/PaymentModal";
+import ChatPanel from "../components/ChatPanel";
+import { useSession } from "../components/SessionState";
 
 const FALLBACK_PRODUCT_IMG = "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop";
 
@@ -20,7 +23,8 @@ function Thumb({ item }) {
 }
 
 function CartLine({ item, onAdd, onRemove }) {
-  const monthly = Math.round(item.price_inr / 3);
+  const emiOn = item.emi_enabled === 1 && item.emi_price_inr != null;
+  const unitNow = emiOn ? item.emi_price_inr : item.price_inr;
   return (
     <article className="ct-line">
       <Thumb item={item} />
@@ -29,7 +33,7 @@ function CartLine({ item, onAdd, onRemove }) {
         <Link to={`/product/${item.sku_id}`} className="ct-title">{item.title}</Link>
         <div className="ct-meta">
           <span className="ct-ship-badge"><span className="icon">local_shipping</span> {item.shipping_timeline}</span>
-          {item.emi_available === 1 && <span className="ct-emi">EMI {fmtINR(monthly)}/mo</span>}
+          {item.emi_available === 1 && <span className="ct-emi">EMI {fmtINR(item.emi_installment)}/mo</span>}
         </div>
       </div>
       <div className="ct-actions-col">
@@ -38,13 +42,14 @@ function CartLine({ item, onAdd, onRemove }) {
           <span className="ct-qty">{item.qty}</span>
           <button className="ct-step-btn" onClick={() => onAdd(item.sku_id)} aria-label="add one">+</button>
         </div>
-        <button className="ct-remove" onClick={() => onRemove(item.sku_id)}>
-          <span className="icon">delete</span> Remove
-        </button>
       </div>
       <div className="ct-price">
-        <div className="ct-price-now">{fmtINR(item.price_inr * item.qty)}</div>
-        {item.qty > 1 && <div className="ct-price-each">{fmtINR(item.price_inr)} each</div>}
+        <div className="ct-price-now">
+          {emiOn && <span className="ct-price-old">{fmtINR(item.price_inr * item.qty)}</span>}
+          {fmtINR(unitNow * item.qty)}
+        </div>
+        {item.qty > 1 && <div className="ct-price-each">{fmtINR(unitNow)} each</div>}
+        {emiOn && <div className="ct-emi-note">EMI · 1 of 3 instalments today</div>}
       </div>
     </article>
   );
@@ -53,9 +58,10 @@ function CartLine({ item, onAdd, onRemove }) {
 export default function Cart() {
   const [cart, setCart] = useState(null);
   const [orderId, setOrderId] = useState(null);
-  const [payment, setPayment] = useState("UPI");
+  const [payOpen, setPayOpen] = useState(false);
   const [error, setError] = useState("");
   const [anchorProduct, setAnchorProduct] = useState(null);
+  const [chat, setChat] = useState(null); // { mode, skuId, title }
   const { refresh: refreshCart } = useCart();
 
   const load = async () => {
@@ -78,25 +84,38 @@ export default function Cart() {
     load();
   };
   const remove = async (sku) => {
-    await api("/cart/remove", { method: "POST", body: { sku_id: sku } }).catch(() => {});
+    // Full-line removals go through the RC_PRICE gate: if the verdict blocks,
+    // a modal opens and the item is NOT deleted until it resolves.
+    const line = cart?.items?.find((i) => i.sku_id === sku);
+    let previewed = false;
+    if (line && line.qty === 1) {
+      try {
+        const r = await removePreview(sku);
+        previewed = true;
+        if (r.modal) {
+          openRemoveModal(r.modal, load);
+          return;
+        }
+      } catch (e) { /* fall through to a plain remove */ }
+    }
+    await removeCartItem(sku, previewed).catch(() => {});
     load();
   };
-  const checkout = async () => {
-    setError("");
-    try {
-      const r = await api("/cart/checkout", { method: "POST", body: { payment_method: payment } });
-      setOrderId(r.order_id);
-      load();
-    } catch (e) {
-      setError(e.message);
-    }
+  const onOrderPlaced = (r) => {
+    setOrderId(r.order_id);
+    load();
   };
+  const openChat = (mode, skuId, title) => setChat({ mode, skuId, title });
+  const { openDelivery, openRemoveModal } = useSession();
 
   if (orderId) {
     return (
       <div className="page ct-page">
         <div className="ct-success">
-          <div className="ct-success-tick">✓</div>
+          <svg className="pay-check ct-check" viewBox="0 0 52 52">
+            <circle cx="26" cy="26" r="24" fill="none" />
+            <path fill="none" d="M14 27l8 8 16-16" />
+          </svg>
           <h2>Order placed successfully</h2>
           <p className="ct-success-id">Order ID: <span className="mono">{orderId}</span></p>
           <p className="ct-success-sub">Thank you for your purchase — a confirmation receipt has been issued.</p>
@@ -110,6 +129,13 @@ export default function Cart() {
 
   return (
     <div className="page ct-page">
+      <nav className="ct-crumb">
+        <Link to="/" className="ct-crumb-link">
+          <span className="icon">arrow_back</span>
+          <span>Continue Shopping</span>
+        </Link>
+      </nav>
+
       <header className="ct-head">
         <div>
           <h1 className="ct-title">Shopping Bag</h1>
@@ -160,41 +186,38 @@ export default function Cart() {
           </div>
 
           <aside className="ct-side">
-            <InterventionPanel cart={cart} product={anchorProduct} onDismiss={load} />
+            <InterventionPanel cart={cart} product={anchorProduct} onOpenChat={openChat}
+              onOpenDelivery={openDelivery} onRetryPayment={() => setPayOpen(true)} />
             <div className="ct-summary">
               <h3>Order Summary</h3>
               <div className="ct-sum-row"><span>Subtotal ({cart.count} items)</span><span>{fmtINR(cart.total)}</span></div>
               <div className="ct-sum-row"><span>Delivery</span><span className="ct-free">FREE</span></div>
+              {cart.items.some((i) => i.emi_enabled === 1) && (
+                <div className="ct-sum-row ct-sum-emi">
+                  <span>EMI plan</span>
+                  <span className="ct-emi-note">1 of 3 instalments today</span>
+                </div>
+              )}
               <div className="ct-sum-divider" />
               <div className="ct-sum-total"><span>Total</span><span>{fmtINR(cart.total)}</span></div>
 
-              <div className="ct-pay-label">Select Payment Method</div>
-              <div className="ct-pay-grid">
-                {[
-                  { key: "UPI", label: "UPI Instant", icon: "qr_code_2" },
-                  { key: "Card", label: "Card", icon: "credit_card" },
-                  { key: "COD", label: "Cash on Delivery", icon: "payments" },
-                ].map((m) => (
-                  <button
-                    key={m.key}
-                    type="button"
-                    className={`ct-pay-pill${payment === m.key ? " on" : ""}`}
-                    onClick={() => setPayment(m.key)}
-                  >
-                    <span className="icon">{m.icon}</span>
-                    <span>{m.label}</span>
-                  </button>
-                ))}
-              </div>
-
               {error && <div className="ct-error">{error}</div>}
-              <button className="ct-btn-cta ct-btn-block" disabled={cart.count === 0} onClick={checkout}>
-                <span>Place Order</span>
+              <button className="ct-btn-cta ct-btn-block" disabled={cart.count === 0} onClick={() => setPayOpen(true)}>
+                <span>Proceed to Payment</span>
                 <span className="icon">arrow_forward</span>
               </button>
             </div>
           </aside>
         </div>
+      )}
+
+      {payOpen && (
+        <PaymentModal cart={cart} product={anchorProduct} onSuccess={onOrderPlaced}
+          onClose={() => setPayOpen(false)} onOpenChat={openChat} />
+      )}
+      {chat && (
+        <ChatPanel mode={chat.mode} skuId={chat.skuId} title={chat.title}
+          onClose={() => setChat(null)} />
       )}
     </div>
   );

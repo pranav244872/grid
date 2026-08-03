@@ -1,0 +1,370 @@
+:root {
+  --color-canvas-mist: #f2f4f5;
+  --color-pure-white: #ffffff;
+  --color-ink-black: #000000;
+  --color-faint-border: #ebebeb;
+  --color-muted-gray: #787574;
+  --color-cool-stone: #cccccc;
+  --color-warm-fog: #acb0aa;
+  --color-shop-violet: #5433eb;
+  --color-violet-wash: #c0b5f3;
+  --color-slate-ink: #332f2d;
+  --color-ash-veil: #665a54;
+
+  --font-primary: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: 'Outfit', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+
+  --text-caption: 11px;
+  --text-body-sm: 12px;
+  --text-body: 14px;
+  --text-body-lg: 16px;
+
+  --spacing-4: 4px;
+  --spacing-6: 6px;
+  --spacing-8: 8px;
+  --spacing-12: 12px;
+  --spacing-16: 16px;
+  --spacing-20: 20px;
+  --spacing-24: 24px;
+  --spacing-32: 32px;
+  --spacing-40: 40px;
+  --spacing-48: 48px;
+  --spacing-64: 64px;
+
+  --page-max-width: 1200px;
+  --section-gap: 64px;
+  --element-gap: 12px;
+
+  --radius-cards: 28px;
+  --radius-pills: 20px;
+  --radius-full: 9999px;
+
+  --shadow-card: rgba(0,0,0,0.1) 0px 4px 6px -1px, rgba(0,0,0,0.1) 0px 2px 4px -2px;
+  --shadow-pill: rgba(0,0,0,0.06) 0px 2px 8px 0px;
+  --shadow-lg: rgba(0,0,0,0.12) 0px 4px 24px 0px;
+  --shadow-violet: rgba(69,36,219,0.34) 0px 4px 24px 0px;
+  --shadow-card-hover: rgba(0,0,0,0.14) 0px 8px 30px -2px;
+
+  --violet-halo: rgba(192,181,243,0.45);
+  --violet-halo-soft: rgba(84,51,235,0.08);
+  --ring-focus: 0 0 0 3px rgba(84,51,235,0.18);
+
+  --success: #10b981;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+}
+
+/* Headings Typography (per ui-typography skill) */
+h1, h2, h3, h4, h5, h6, .display-title, .nav-logo {
+  font-family: var(--font-display);
+  letter-spacing: -0.035em;
+  font-feature-settings: "kern" 1, "liga" 1;
+  text-rendering: optimizeLegibility;
+}
+
+/* Global Reset & Body */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  min-height: 100%;
+  background-color: var(--color-canvas-mist);
+}
+
+#root {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: transparent;
+  position: relative;
+  z-index: 2;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-primary);
+  background: var(--color-canvas-mist);
+  color: var(--color-ink-black);
+  font-size: 16px;
+  letter-spacing: -0.022em;
+  font-weight: 400;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: "kern" 1, "liga" 1;
+}
+
+/* Tabular Numbers for Price Data & Stats (per ui-typography) */
+.tabular-nums, .price-tag, .product-price, .cart-price, .pd-sim-price,
+.pd-hero-price, .cart-total-val, .badge-price, .alert-price {
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+}
+
+/* All-caps Letterspacing Rule (per ui-typography: 5–12% spacing mandatory) */
+.badge, .badge-text, .tag, .stat-label, .pd-crumb-sep, .pd-verified-note,
+.pd-spec-group-title, uppercase, [data-caps="true"] {
+  letter-spacing: 0.07em;
+  font-feature-settings: "kern" 1;
+}
+
+/* Atmospheric canvas — floating light bubble orbs & ambient side depth */
+body::before {
+  content: "";
+  position: fixed;
+  inset: -120px;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(650px 650px at 5% 30%, rgba(99, 102, 241, 0.24) 0%, transparent 68%),
+    radial-gradient(650px 650px at 95% 40%, rgba(244, 63, 94, 0.18) 0%, transparent 68%),
+    radial-gradient(600px 600px at 15% 75%, rgba(84, 51, 235, 0.2) 0%, transparent 70%),
+    radial-gradient(550px 550px at 85% 80%, rgba(192, 181, 243, 0.35) 0%, transparent 65%),
+    radial-gradient(circle, rgba(0, 0, 0, 0.04) 1px, transparent 1px);
+  background-size: auto, auto, auto, auto, 28px 28px;
+  animation: floatOrbs 24s ease-in-out infinite alternate;
+}
+
+/* ═══ Soft Atmospheric Ambient Light Orbs (z-index 1 above body background) ═══ */
+.ambient-orb-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  overflow: hidden;
+}
+
+.ambient-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(48px);
+  opacity: 0.55;
+}
+
+.orb-1 {
+  width: 480px;
+  height: 480px;
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.40) 0%, rgba(84, 51, 235, 0.18) 60%, transparent 80%);
+  top: 5%;
+  left: 3%;
+  animation: orbFloat1 24s ease-in-out infinite alternate;
+}
+
+.orb-2 {
+  width: 520px;
+  height: 520px;
+  background: radial-gradient(circle, rgba(244, 63, 94, 0.32) 0%, rgba(236, 72, 153, 0.12) 60%, transparent 80%);
+  top: 15%;
+  right: 4%;
+  animation: orbFloat2 28s ease-in-out infinite alternate;
+}
+
+.orb-3 {
+  width: 440px;
+  height: 440px;
+  background: radial-gradient(circle, rgba(168, 85, 247, 0.35) 0%, rgba(84, 51, 235, 0.15) 60%, transparent 80%);
+  top: 55%;
+  left: 12%;
+  animation: orbFloat3 22s ease-in-out infinite alternate;
+}
+
+@keyframes orbFloat1 {
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(45px, 35px) scale(1.12); }
+  100% { transform: translate(-30px, 65px) scale(0.95); }
+}
+
+@keyframes orbFloat2 {
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(-60px, 50px) scale(1.15); }
+  100% { transform: translate(40px, -35px) scale(0.92); }
+}
+
+@keyframes orbFloat3 {
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(50px, -40px) scale(1.1); }
+  100% { transform: translate(-45px, -25px) scale(0.96); }
+}
+
+body::after {
+  content: "";
+  position: fixed;
+  top: -150px;
+  left: 30%;
+  width: 420px;
+  height: 420px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(84, 51, 235, 0.15) 0%, rgba(192, 181, 243, 0.05) 50%, transparent 70%);
+  filter: blur(40px);
+  pointer-events: none;
+  z-index: -1;
+  animation: pulseBubble 14s ease-in-out infinite alternate;
+}
+
+@keyframes floatOrbs {
+  0% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-24px) scale(1.03); }
+  100% { transform: translateY(18px) scale(0.98); }
+}
+
+@keyframes pulseBubble {
+  0% { transform: scale(1) translate(0, 0); opacity: 0.8; }
+  50% { transform: scale(1.15) translate(30px, 20px); opacity: 1; }
+  100% { transform: scale(0.95) translate(-20px, 40px); opacity: 0.7; }
+}
+
+/* Shared focus ring */
+.btn:focus-visible, .category-pill:focus-visible, .nav-cart:focus-visible,
+.nav-search-submit:focus-visible, .hero-dot:focus-visible,
+input:focus-visible, select:focus-visible, button:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
+}
+
+/* Material Icons */
+.icon {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  font-size: 20px;
+  line-height: 1;
+  display: inline-block;
+  direction: ltr;
+  -webkit-font-smoothing: antialiased;
+}
+
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 28px;
+  border-radius: 9999px;
+  border: none;
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 500;
+  font-family: var(--font-primary);
+  letter-spacing: -0.031em;
+  transition: all 0.2s ease;
+  background: var(--color-shop-violet);
+  color: white;
+  box-shadow: var(--shadow-pill);
+}
+
+.btn:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-violet);
+}
+
+.btn:active {
+  transform: translateY(0) scale(0.98);
+  box-shadow: var(--shadow-pill);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-small {
+  padding: 8px 20px;
+  font-size: 14px;
+}
+
+.btn-outline {
+  background: var(--color-pure-white);
+  color: var(--color-ink-black);
+  border: 1px solid var(--color-faint-border);
+  box-shadow: var(--shadow-pill);
+}
+
+.btn-outline:hover {
+  background: var(--color-canvas-mist);
+  box-shadow: var(--shadow-pill);
+}
+
+.btn-outline:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.btn-buy {
+  background: var(--color-shop-violet);
+  color: white;
+  width: 100%;
+  padding: 14px 28px;
+  font-size: 16px;
+}
+
+
+/* Container Layouts */
+.page {
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+  padding: var(--spacing-32) var(--spacing-24);
+}
+
+
+/* Animations */
+@keyframes slideInUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fadeSlideIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+
+/* ── Responsive (appended) ── */
+@media (max-width: 768px) {
+  .nav { flex-wrap: wrap; padding: 12px 16px; gap: 8px; }
+  .nav-search { max-width: none; order: 3; width: 100%; }
+  .pdp-top { grid-template-columns: 1fr; }
+  .reviews-layout { grid-template-columns: 1fr; }
+  .cart-layout { grid-template-columns: 1fr; }
+  .toast-container { width: calc(100vw - 32px); right: 16px; bottom: 16px; }
+  .admin-header { flex-direction: column; gap: 12px; align-items: stretch; }
+  .hero-banner { padding: var(--spacing-32) var(--spacing-24); }
+  .hero-title { font-size: 26px; }
+  .category-pills { gap: var(--spacing-6); }
+  .trust-section { grid-template-columns: repeat(2, 1fr); }
+  .footer-inner { grid-template-columns: 1fr 1fr; gap: var(--spacing-24); }
+  .offer-strip { flex-wrap: wrap; gap: var(--spacing-8); font-size: 11px; padding: var(--spacing-6) var(--spacing-16); }
+  .offer-divider { display: none; }
+  .deals-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (max-width: 960px) {
+  .ov-cards { flex-direction: column; }
+  .ov-card.ov-hero { flex: none; }
+  .admin-toolbar { width: 100%; }
+}
+
+@media (max-width: 480px) {
+  .footer-inner { grid-template-columns: 1fr; }
+  .trust-section { grid-template-columns: 1fr 1fr; }
+  .deals-grid { grid-template-columns: 1fr; }
+}
+
+
+/* Reduced motion: opacity-only, fast */
+@media (prefers-reduced-motion: reduce) {
+  .toast-card, .pay-modal, .chat-drawer, .pay-overlay,
+  .widget, .price-alert-toast { animation-duration: 100ms; animation-name: detailFade; }
+  .widget-btn, .pay-cta, .pay-ghost, .chat-send, .pd-assist-btn, .pay-method,
+  .pay-check circle, .pay-check path { transition: none; animation: none; }
+  .chat-exchange { animation-duration: 100ms; animation-name: detailFade; }
+  .pay-confetti, .chat-typing span, .pay-spinner { animation: none; }
+}

@@ -1,0 +1,475 @@
+/* ═══ Expansive Morphing AI Chat Modal (Bencium Controlled UX) ═══ */
+.chat-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  animation: overlayFadeIn 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes overlayFadeIn {
+  from { opacity: 0; backdrop-filter: blur(0px); }
+  to   { opacity: 1; backdrop-filter: blur(14px); }
+}
+
+.chat-modal-box {
+  position: relative;
+  width: min(1040px, 86vw);
+  height: min(720px, 86vh);
+  background: #ffffff;
+  border-radius: 32px;
+  border: 1px solid var(--color-faint-border);
+  box-shadow:
+    0 36px 100px rgba(15, 23, 42, 0.24),
+    0 16px 48px rgba(84, 51, 235, 0.16);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: modalMorphIn 380ms cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: center center;
+}
+
+@keyframes modalMorphIn {
+  0% {
+    transform: scale(0.82) translateY(36px);
+    opacity: 0;
+    filter: blur(6px);
+  }
+  65% {
+    transform: scale(1.02) translateY(-4px);
+    opacity: 1;
+    filter: blur(0px);
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    filter: blur(0px);
+  }
+}
+
+/* Morph animation from Widget card / CTA button into full Chat Modal */
+.widget-morphed-chat {
+  animation: widgetMorphToChat 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: center center;
+}
+
+@keyframes widgetMorphToChat {
+  0% {
+    transform: scale(0.72) translateY(60px);
+    opacity: 0;
+    filter: blur(8px);
+    border-radius: 28px;
+  }
+  60% {
+    transform: scale(1.03) translateY(-6px);
+    opacity: 0.95;
+    filter: blur(0px);
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+    border-radius: 32px;
+  }
+}
+
+.chat-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 32px;
+  background: #ffffff;
+  color: var(--color-ink-black);
+  border-bottom: 1px solid var(--color-faint-border);
+  position: relative;
+}
+
+.chat-header-info {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* Product thumbnail — same treatment as PDP thumbnails, not a sparkle badge */
+.chat-header-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid var(--color-faint-border);
+  background: var(--color-canvas-mist);
+  flex-shrink: 0;
+}
+
+.chat-header-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--color-ink-black);
+  letter-spacing: -0.028em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-header-sub {
+  font-size: 12px;
+  color: var(--color-muted-gray);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.chat-close {
+  background: var(--color-canvas-mist);
+  border: 1px solid var(--color-faint-border);
+  font-size: 18px;
+  color: #4b4a50;
+  cursor: pointer;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 180ms ease;
+}
+
+.chat-close:hover {
+  background: #e7e9ec;
+  color: var(--color-ink-black);
+  transform: scale(1.06);
+}
+
+.chat-stream {
+  flex: 1;
+  overflow-y: auto;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  background: radial-gradient(circle at 50% 0%, rgba(84, 51, 235, 0.03) 0%, transparent 60%);
+}
+
+.chat-exchange {
+  display: flex;
+  flex-direction: column;
+  animation: exchangeSpring 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes exchangeSpring {
+  0% { transform: translateY(16px) scale(0.97); opacity: 0; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+.chat-user-row { align-items: flex-end; }
+.chat-ai-row { align-items: flex-start; }
+
+.chat-user-bubble {
+  background: linear-gradient(135deg, var(--color-shop-violet), #6366f1);
+  color: white;
+  font-size: 15px;
+  line-height: 1.5;
+  padding: 14px 22px;
+  border-radius: 24px 24px 6px 24px;
+  max-width: 80%;
+  box-shadow: 0 6px 20px rgba(84, 51, 235, 0.25);
+  letter-spacing: -0.015em;
+}
+
+.chat-ai-bubble {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: var(--color-slate-ink);
+  font-size: 15px;
+  line-height: 1.65;
+  padding: 20px 24px;
+  border-radius: 24px 24px 24px 6px;
+  max-width: 92%;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.03);
+  letter-spacing: -0.015em;
+}
+
+/* Markdown Tables & Headings inside Chat AI Bubbles */
+.chat-ai-bubble .md-h2 {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-ink-black);
+  margin: 12px 0 8px;
+  letter-spacing: -0.03em;
+}
+
+.chat-ai-bubble .md-h3 {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--color-shop-violet);
+  margin: 14px 0 8px;
+  letter-spacing: -0.02em;
+}
+
+.chat-ai-bubble .md-h4 {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-ink-black);
+  margin: 12px 0 6px;
+  letter-spacing: -0.018em;
+}
+
+.chat-ai-bubble .md-hr {
+  border: none;
+  border-top: 1px dashed rgba(84, 51, 235, 0.2);
+  margin: 16px 0;
+}
+
+.chat-ai-bubble .md-p {
+  margin: 0 0 10px;
+  line-height: 1.65;
+}
+
+.chat-ai-bubble .md-p:last-child {
+  margin-bottom: 0;
+}
+
+.chat-ai-bubble .md-ul {
+  margin: 8px 0 12px;
+  padding-left: 20px;
+  list-style-type: disc;
+}
+
+.chat-ai-bubble .md-ul li {
+  margin-bottom: 6px;
+  line-height: 1.5;
+}
+
+.md-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin: 14px 0 16px;
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.04);
+  background: #ffffff;
+}
+
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  text-align: left;
+}
+
+.md-table th {
+  background: #f1f5f9;
+  color: var(--color-ink-black);
+  font-weight: 700;
+  padding: 10px 14px;
+  border-bottom: 2px solid #cbd5e1;
+  letter-spacing: -0.01em;
+}
+
+.md-table td {
+  padding: 10px 14px;
+  border-bottom: 1px solid #f1f5f9;
+  color: var(--color-slate-ink);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.md-table tr:last-child td {
+  border-bottom: none;
+}
+
+.md-table tr:hover td {
+  background: rgba(84, 51, 235, 0.03);
+}
+
+.md-code {
+  font-family: monospace;
+  font-size: 12px;
+  background: rgba(84, 51, 235, 0.08);
+  color: var(--color-shop-violet);
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+/* Stable Non-Glitching Citation Badges */
+.chat-citations-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(84, 51, 235, 0.18);
+}
+
+.chat-cite-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-shop-violet);
+  background: rgba(84, 51, 235, 0.08);
+  border: 1px solid rgba(84, 51, 235, 0.16);
+  padding: 4px 12px;
+  border-radius: var(--radius-full);
+  cursor: default;
+  transition: all 0.15s ease;
+}
+
+.chat-cite-pill .icon {
+  font-size: 14px;
+  color: var(--color-shop-violet);
+}
+
+.chat-cite-pill:hover {
+  background: var(--color-shop-violet);
+  color: #ffffff;
+}
+
+.chat-cite-pill:hover .icon {
+  color: #ffffff;
+}
+
+.chat-cite {
+  font-size: 10px;
+  color: var(--color-shop-violet);
+  font-weight: 700;
+  cursor: help;
+  margin-left: 4px;
+  background: rgba(84, 51, 235, 0.1);
+  padding: 2px 6px;
+  border-radius: 6px;
+  transition: background 150ms ease;
+}
+
+.chat-cite:hover {
+  background: var(--color-shop-violet);
+  color: white;
+}
+
+.chat-source-tip {
+  margin: 0 32px 12px;
+  font-size: 12px;
+  color: var(--color-shop-violet);
+  background: rgba(84, 51, 235, 0.08);
+  border-radius: 12px;
+  padding: 10px 16px;
+  border: 1px solid rgba(84, 51, 235, 0.18);
+  animation: detailFade 150ms ease both;
+}
+
+.chat-input-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 32px;
+  background: #ffffff;
+  border-top: 1px solid var(--color-faint-border);
+}
+
+.chat-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 9999px;
+  padding: 14px 24px;
+  font-size: 15px;
+  font-family: var(--font-primary);
+  background: #f8fafc;
+  outline: none;
+  transition: all 200ms ease;
+  color: var(--color-ink-black);
+}
+
+.chat-input:focus {
+  background: #ffffff;
+  border-color: var(--color-shop-violet);
+  box-shadow: 0 0 0 4px rgba(84, 51, 235, 0.15);
+}
+
+/* Send button — the site's primary action treatment (same as Add to Cart):
+   solid violet, matching radius. Icon-only: the send affordance needs no label. */
+.chat-send {
+  border: none;
+  background: var(--color-shop-violet);
+  color: #fff;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: var(--shadow-violet);
+  transition: transform 0.12s, box-shadow 0.15s, opacity 0.15s;
+}
+
+.chat-send .icon {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.chat-send:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-lg), var(--shadow-violet);
+}
+
+.chat-send:active:not(:disabled) {
+  transform: translateY(0) scale(0.97);
+}
+
+.chat-send:disabled {
+  opacity: 0.6;
+  cursor: default;
+  transform: none;
+  box-shadow: none;
+}
+
+/* Pre-filled comparison (first paint is content, never blank) */
+.chat-prefill {
+  border: 1px solid #e8eaee;
+  border-radius: 16px;
+  padding: 14px 16px;
+  background: #ffffff;
+}
+.chat-prefill-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-shop-violet);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 10px;
+}
+.chat-prefill-head .icon { font-size: 15px; }
+
+.chat-typing { display: flex; gap: 5px; align-items: center; padding: 6px 0; }
+.chat-typing span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-shop-violet);
+  animation: typingDot 1.2s ease infinite;
+}
+.chat-typing span:nth-child(2) { animation-delay: 0.15s; }
+.chat-typing span:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes typingDot {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.3; }
+  30% { transform: translateY(-6px); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-modal-box { animation: detailFade 100ms ease; }
+  .chat-send, .chat-close { transition: none; }
+}

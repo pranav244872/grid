@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { api, getToken } from "../api";
+import { api, getToken, respondToIntervention } from "../api";
 
 const SessionCtx = createContext({
   state: null,
@@ -7,6 +7,19 @@ const SessionCtx = createContext({
   loading: false,
   refresh: () => {},
   dismissToast: () => {},
+  interact: () => {},
+  dismiss: () => {},
+  priceAlert: null,
+  clearPriceAlert: () => {},
+  paymentOpen: false,
+  openPayment: () => {},
+  closePayment: () => {},
+  delivery: null,
+  openDelivery: () => {},
+  closeDelivery: () => {},
+  removeModal: null,
+  openRemoveModal: () => {},
+  closeRemoveModal: () => {},
 });
 
 const MAX_TOASTS = 3;
@@ -16,6 +29,10 @@ export function SessionProvider({ children }) {
   const [toasts, setToasts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [authed, setAuthed] = useState(() => !!getToken());
+  const [priceAlert, setPriceAlert] = useState(null);
+  const [paymentOpen, setPaymentOpen] = useState(false);
+  const [delivery, setDelivery] = useState(null); // { sku, title }
+  const [removeModal, setRemoveModal] = useState(null); // { payload, onResolved }
   const wsRef = useRef(null);
   const lastLoggedState = useRef(null);
   const dismissedRef = useRef(new Set()); // ids that must never resurrect on poll echo
@@ -29,6 +46,26 @@ export function SessionProvider({ children }) {
       }
     }
     setToasts((prev) => prev.filter((t) => t.intervention_id !== interventionId));
+  };
+
+  // Recorded interaction (3-state): any click inside an intervention UI logs a
+  // traceable action. 'interact' flips the row to 'interacted' server-side.
+  const interact = async (iv, action, payload) => {
+    try {
+      await respondToIntervention(iv, "interact", action, payload);
+    } catch (e) {
+      console.warn("[SessionState] interact failed:", e.message || e);
+    }
+    dismissToast(iv);
+  };
+
+  const dismiss = async (iv) => {
+    try {
+      await respondToIntervention(iv, "dismiss", "dismissed");
+    } catch (e) {
+      console.warn("[SessionState] dismiss failed:", e.message || e);
+    }
+    dismissToast(iv);
   };
 
   const handleStateUpdate = (s) => {
@@ -149,6 +186,17 @@ export function SessionProvider({ children }) {
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
+        // Non-decision payloads: price alerts fired by the background sweep or
+        // the admin demo trigger.
+        if (data.kind === "price_alert") {
+          console.log(
+            "%c[WS price_alert]%c " + data.title + " now ₹" + data.new_price_inr,
+            "background: #f59e0b; color: #fff; font-weight: bold; padding: 2px 6px; border-radius: 4px;",
+            "color: #b45309;"
+          );
+          setPriceAlert(data);
+          return;
+        }
         console.log(
           `%c[WS]%c message: state=${data?.state}, cause=${data?.root_cause_id}, iv=${data?.intervention_id}`,
           "background: #5433eb; color: #fff; font-weight: bold; padding: 2px 6px; border-radius: 4px;",
@@ -175,7 +223,28 @@ export function SessionProvider({ children }) {
   }, [authed]);
 
   return (
-    <SessionCtx.Provider value={{ state, toasts, loading, refresh: fetchInitial, dismissToast }}>
+    <SessionCtx.Provider
+      value={{
+        state,
+        toasts,
+        loading,
+        refresh: fetchInitial,
+        dismissToast,
+        interact,
+        dismiss,
+        priceAlert,
+        clearPriceAlert: () => setPriceAlert(null),
+        paymentOpen,
+        openPayment: () => setPaymentOpen(true),
+        closePayment: () => setPaymentOpen(false),
+        delivery,
+        openDelivery: (sku, title) => setDelivery({ sku, title }),
+        closeDelivery: () => setDelivery(null),
+        removeModal,
+        openRemoveModal: (payload, onResolved) => setRemoveModal({ payload, onResolved }),
+        closeRemoveModal: () => setRemoveModal(null),
+      }}
+    >
       {children}
     </SessionCtx.Provider>
   );

@@ -26,6 +26,30 @@ const FEATURED_FLOATS = [
     rating: "4.7 ★",
     img: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=500&auto=format&fit=crop",
     class: "auth-float-3"
+  },
+  {
+    sku: "SKU-LAP-001",
+    title: "MacBook Air M3 15-inch",
+    price: "₹1,34,900",
+    rating: "4.9 ★",
+    img: "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=500&auto=format&fit=crop",
+    class: "auth-float-4"
+  },
+  {
+    sku: "SKU-MOB-001",
+    title: "Samsung Galaxy S24 Ultra",
+    price: "₹1,29,999",
+    rating: "4.8 ★",
+    img: "https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=500&auto=format&fit=crop",
+    class: "auth-float-5"
+  },
+  {
+    sku: "SKU-WAT-002",
+    title: "Apple Watch Series 9",
+    price: "₹41,900",
+    rating: "4.8 ★",
+    img: "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=500&auto=format&fit=crop",
+    class: "auth-float-6"
   }
 ];
 
@@ -49,10 +73,12 @@ export default function Login() {
 
   return (
     <div className="auth-wrap">
-      {/* ── Dynamic Mesh Backdrop + Ambient Glow ── */}
+      {/* ── Dynamic Mesh Backdrop + 4 Ambient Orbs ── */}
       <div className="auth-backdrop">
         <div className="auth-glow-1" />
         <div className="auth-glow-2" />
+        <div className="auth-glow-3" />
+        <div className="auth-glow-4" />
         {FEATURED_FLOATS.map((f) => (
           <div key={f.sku} className={`auth-float-card ${f.class}`}>
             <div className="auth-float-media">
