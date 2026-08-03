@@ -52,3 +52,13 @@ storefront/frontend/dist/
 .kilo/
 implementation_plan.md
 pranav.md
+
+# Local storefront db (ad-hoc, outside data/)
+storefront/store_backend/store.db
+
+# Local agent / skill tooling (never part of the product)
+.agents/
+.gemini/
+.opencode/
+temp_agent_skills/
+temp_bencium_marketplace/
