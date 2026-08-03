@@ -64,3 +64,33 @@ def explain_admin(session: dict, product_context: dict | None = None) -> tuple[s
     r.raise_for_status()
     d = r.json()
     return d.get("explanation", ""), d.get("source", "deterministic")
+
+
+CHAT_URL = f"{AI_BASE_URL}/api/chat"
+
+
+def chat(message: str, mode: str, product: dict | None, similar: list | None,
+         history: list | None, sources: list | None) -> dict | None:
+    """Grounded Gemini chat turn. Returns {"reply", "source"} or None when
+    Gemini (or the microservice) is unavailable — caller falls back."""
+    try:
+        r = httpx.post(
+            CHAT_URL,
+            json={
+                "message": message,
+                "mode": mode,
+                "product": product,
+                "similar": similar,
+                "history": history,
+                "sources": sources,
+            },
+            timeout=40.0,  # gemini generation can take ~10-25s
+        )
+        r.raise_for_status()
+        d = r.json()
+        if not d.get("reply"):
+            return None
+        return d
+    except Exception as e:
+        logger.warning("chat: LLM unavailable (%s) — deterministic fallback", e)
+        return None

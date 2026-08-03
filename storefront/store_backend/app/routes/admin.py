@@ -1,10 +1,16 @@
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 
 from app import ai_client, auth, db, decision
 
 import json
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+class PriceDropRequest(BaseModel):
+    sku_id: str
+    new_price_inr: float
 
 
 @router.get("/live_feed")
@@ -62,7 +68,9 @@ def overview(user: dict = Depends(auth.require_admin)):
             "SELECT user_response, COUNT(*) AS c FROM intervention_log GROUP BY user_response"
         ).fetchall()
         responses = {r["user_response"]: r["c"] for r in resp_rows if r["user_response"]}
-        engaged = responses.get("clicked", 0) + responses.get("converted", 0)
+        # 3-state funnel: converted > interacted > ignored. Dismissals are
+        # actions, not terminal states (dismiss-then-checkout still converts).
+        engaged = responses.get("interacted", 0) + responses.get("converted", 0)
         ctr = round(engaged / shown * 100, 1) if shown else 0.0
 
         llm = conn.execute(
@@ -71,9 +79,29 @@ def overview(user: dict = Depends(auth.require_admin)):
         ).fetchone()
         llm_calls = conn.execute("SELECT COUNT(*) AS c FROM intervention_log WHERE llm_used = 1").fetchone()["c"]
 
+        # Per-cause rates, computed per root cause (a single blended rate would be
+        # dragged down by RC_LOW_INTENT's alert path, which is designed to stop at
+        # 'interacted' — its payoff is deferred outside the epoch).
         causes = conn.execute(
-            "SELECT root_cause_id, COUNT(*) AS c FROM intervention_log GROUP BY root_cause_id"
+            """
+            SELECT root_cause_id,
+                   COUNT(*) AS shown,
+                   SUM(CASE WHEN user_response = 'converted' THEN 1 ELSE 0 END) AS converted,
+                   SUM(CASE WHEN user_response = 'interacted' THEN 1 ELSE 0 END) AS interacted,
+                   SUM(CASE WHEN user_response = 'ignored' THEN 1 ELSE 0 END) AS ignored
+            FROM intervention_log GROUP BY root_cause_id
+            """
         ).fetchall()
+        cause_breakdown = {}
+        for c in causes:
+            conv = c["converted"] or 0
+            cause_breakdown[c["root_cause_id"]] = {
+                "shown": c["shown"],
+                "converted": conv,
+                "interacted": c["interacted"] or 0,
+                "ignored": c["ignored"] or 0,
+                "conversion_rate": round(conv / c["shown"] * 100, 1) if c["shown"] else 0.0,
+            }
 
         return {
             "total_evaluations": total_evals,
@@ -87,7 +115,8 @@ def overview(user: dict = Depends(auth.require_admin)):
             "llm_calls": llm_calls,
             "llm_avg_ms": round(llm["avg_ms"]) if llm and llm["avg_ms"] else None,
             "llm_max_ms": llm["max_ms"] if llm and llm["max_ms"] else None,
-            "root_cause_breakdown": {r["root_cause_id"]: r["c"] for r in causes},
+            "root_cause_breakdown": {k: v["shown"] for k, v in cause_breakdown.items()},
+            "per_cause_rates": cause_breakdown,
         }
     finally:
         conn.close()
@@ -112,7 +141,49 @@ def interventions(limit: int = 100, user: dict = Depends(auth.require_admin)):
         rows = conn.execute(
             "SELECT * FROM intervention_log ORDER BY id DESC LIMIT ?", (limit,)
         ).fetchall()
-        return {"interventions": [dict(r) for r in rows]}
+        result = []
+        for r in rows:
+            d = dict(r)
+            acts = conn.execute(
+                "SELECT action, action_ts, payload_json FROM intervention_actions "
+                "WHERE intervention_id = ? ORDER BY action_ts", (r["id"],)
+            ).fetchall()
+            d["actions"] = [dict(a) for a in acts]
+            result.append(d)
+        return {"interventions": result}
+    finally:
+        conn.close()
+
+
+@router.post("/price_drop")
+def price_drop(req: PriceDropRequest, user: dict = Depends(auth.require_admin)):
+    """Demo trigger for price-drop alerts: lower a product's price, fire any
+    matching active alerts, and push them to the alert owner's session."""
+    conn = db.get_conn()
+    try:
+        p = conn.execute("SELECT title, price_inr FROM products WHERE sku_id = ?", (req.sku_id,)).fetchone()
+        if not p:
+            raise HTTPException(status_code=404, detail="Product not found")
+        if req.new_price_inr <= 0 or req.new_price_inr >= p["price_inr"]:
+            raise HTTPException(status_code=400, detail="New price must be positive and lower than current")
+        conn.execute("UPDATE products SET price_inr = ? WHERE sku_id = ?",
+                     (req.new_price_inr, req.sku_id))
+        fired = decision.check_price_alerts(conn)
+        conn.commit()
+        from app import ws
+        for a in fired:
+            try:
+                ws.manager.notify_session_sync(a["session_id"], {
+                    "kind": "price_alert",
+                    "sku_id": a["sku_id"], "title": a["title"],
+                    "target_price_inr": a["target_price_inr"],
+                    "new_price_inr": a["new_price_inr"],
+                })
+            except Exception:
+                pass
+        return {"sku_id": req.sku_id, "title": p["title"],
+                "old_price_inr": p["price_inr"], "new_price_inr": req.new_price_inr,
+                "alerts_fired": len(fired)}
     finally:
         conn.close()
 
@@ -223,7 +294,10 @@ def session_trail(session_id: str, user: dict = Depends(auth.require_admin)):
 @router.get("/sessions")
 def list_sessions(limit: int = 200, user: dict = Depends(auth.require_admin)):
     """One row per observed session, newest activity first — metadata only
-    (no embedded events) so the Sessions list page stays one cheap query."""
+    (no embedded events) so the Sessions list page stays one cheap query.
+    Outcome per session: 'converted' (any intervention row converted OR an
+    order placed during the session window), 'intervened' (shown a widget but
+    never converted), 'unsuccessful' (never shown, never bought)."""
     conn = db.get_conn()
     try:
         rows = conn.execute(
@@ -237,7 +311,20 @@ def list_sessions(limit: int = 200, user: dict = Depends(auth.require_admin)):
                    (SELECT el3.root_cause_id FROM evaluation_log el3
                     WHERE el3.session_id = se.session_id AND el3.at_risk = 1
                     ORDER BY el3.id DESC LIMIT 1) AS last_cause,
-                   (SELECT COUNT(*) FROM intervention_log il WHERE il.session_id = se.session_id) AS interventions
+                   (SELECT COUNT(*) FROM intervention_log il WHERE il.session_id = se.session_id) AS interventions,
+                   (SELECT COUNT(*) FROM intervention_log il WHERE il.session_id = se.session_id
+                    AND il.user_response = 'converted') AS converted_ivs,
+                   (SELECT il.order_id FROM intervention_log il
+                    WHERE il.session_id = se.session_id AND il.user_response = 'converted'
+                    ORDER BY il.id DESC LIMIT 1) AS order_id,
+                   (SELECT COUNT(*) FROM orders o
+                    WHERE o.user_id = se.user_id
+                      AND CAST(strftime('%s', o.created_at) AS INTEGER) * 1000 BETWEEN se.started_ts AND se.last_ts
+                      AND NOT EXISTS (SELECT 1 FROM intervention_log il2
+                                      WHERE il2.session_id = se.session_id AND il2.order_id = o.order_id)) AS organic_orders,
+                   (SELECT COALESCE(SUM(o.total_amount_inr), 0) FROM orders o
+                    WHERE o.user_id = se.user_id
+                      AND CAST(strftime('%s', o.created_at) AS INTEGER) * 1000 BETWEEN se.started_ts AND se.last_ts) AS spent_inr
             FROM session_events se
             JOIN users u ON u.id = se.user_id
             GROUP BY se.session_id
@@ -250,6 +337,12 @@ def list_sessions(limit: int = 200, user: dict = Depends(auth.require_admin)):
         for r in rows:
             d = dict(r)
             d["is_live"] = _session_is_live(conn, d["user_id"], d["session_id"])
+            if d["converted_ivs"] or d["organic_orders"]:
+                d["outcome"] = "converted"
+            elif d["interventions"]:
+                d["outcome"] = "intervened"
+            else:
+                d["outcome"] = "unsuccessful"
             result.append(d)
         return {"sessions": result}
     finally:

@@ -24,14 +24,12 @@ def run_tests():
         time.sleep(0.5)
 
     def wait_decision():
-        """Poll /session/current until the evaluation settles (state is never
-        the transient 'evaluating'), up to 20s, then return the decision."""
-        for _ in range(40):
-            dec = client.get(f"{BASE_URL}/session/current").json()
-            if dec.get("state") != "evaluating":
-                return dec
-            time.sleep(0.5)
-        return dec
+        for _ in range(6):
+            time.sleep(0.8)
+            d = client.get(f"{BASE_URL}/session/current").json()
+            if d.get("state") in ("specific", "guardrail_default", "all_clear"):
+                return d
+        return client.get(f"{BASE_URL}/session/current").json()
 
     # --- Scenario 1: Comparison shopping (2 similar products in same category) ---
     print("\n--- Testing Scenario 1: RC_COMPARISON (2 similar products) ---")
@@ -40,7 +38,6 @@ def run_tests():
     client.post(f"{BASE_URL}/cart/add", json={"sku_id": "SKU-BOK-002"})
     # View product B (same category: Books & Stationery)
     client.get(f"{BASE_URL}/products/SKU-BOK-001")
-    time.sleep(1)
     
     dec = wait_decision()
     print(f"Decision State: state={dec.get('state')}, cause={dec.get('root_cause_id')}, at_risk={dec.get('at_risk')}")
@@ -63,7 +60,6 @@ def run_tests():
     
     # View detail once more to trigger evaluation
     client.get(f"{BASE_URL}/products/SKU-BOK-002")
-    time.sleep(1)
 
     dec = wait_decision()
     print(f"Decision State: state={dec.get('state')}, cause={dec.get('root_cause_id')}, at_risk={dec.get('at_risk')}")
@@ -78,7 +74,6 @@ def run_tests():
     client.post(f"{BASE_URL}/cart/add", json={"sku_id": "SKU-BOK-002"})
     # Remove product A
     client.post(f"{BASE_URL}/cart/remove", json={"sku_id": "SKU-BOK-002"})
-    time.sleep(1)
 
     dec = wait_decision()
     print(f"Decision State: state={dec.get('state')}, cause={dec.get('root_cause_id')}, at_risk={dec.get('at_risk')}")
@@ -93,7 +88,6 @@ def run_tests():
     client.post(f"{BASE_URL}/cart/add", json={"sku_id": "SKU-BOK-002"})
     # Trigger delivery manually
     client.post(f"{BASE_URL}/products/SKU-BOK-002/delivery_info")
-    time.sleep(1)
 
     dec = wait_decision()
     print(f"Decision State: state={dec.get('state')}, cause={dec.get('root_cause_id')}, at_risk={dec.get('at_risk')}")

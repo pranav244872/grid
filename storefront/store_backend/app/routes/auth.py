@@ -95,11 +95,7 @@ def logout(user: dict = Depends(auth.get_current_user)):
         ).fetchone()
         session_id = row["session_id"] if row else None
         if session_id:
-            conn.execute(
-                "UPDATE intervention_log SET user_response = 'ignored' "
-                "WHERE session_id = ? AND user_response IS NULL",
-                (session_id,),
-            )
+            decision.mark_ignored_for_logout(conn, session_id)
             conn.execute("DELETE FROM current_decision WHERE session_id = ?", (session_id,))
         conn.commit()
     finally:

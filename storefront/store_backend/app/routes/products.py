@@ -194,36 +194,125 @@ def view_offers(sku_id: str, user: dict = Depends(auth.get_current_user)):
         conn.close()
 
 
-@router.post("/{sku_id}/delivery_info")
-def delivery_info(sku_id: str, user: dict = Depends(auth.get_current_user)):
-    """Manual RC_DELIVERY trigger — bypasses ML pipeline entirely.
-    Fires immediately when user clicks 'Learn More' on delivery section."""
+def eta_days_from(timeline: str | None) -> int:
+    """Canonical ETA derivation from a shipping_timeline label — the ONE place
+    delivery-day counts are computed, so the modal timeline, chat answers and
+    any ETA surface stay consistent (e.g. 'Free 1-Day Express Shipping' → 1)."""
+    import re as _re
+    if not timeline:
+        return 3
+    m = _re.search(r"(\d+)\s*-?\s*(\d+)?\s*(?:day|Day|business|week)", timeline)
+    if m:
+        return int(m.group(2) or m.group(1))
+    m = _re.search(r"(\d+)", timeline)
+    return int(m.group(1)) if m else 3
+
+
+def _delivery_details(p) -> dict:
+    """Data-backed delivery/seller card for the modal. seller_rating is a real
+    aggregate (avg over the seller's catalog rows); on_time_rate is the
+    seller-level fulfilment record shown as an assurance stat."""
+    return {
+        "sku_id": p["sku_id"],
+        "title": p["title"],
+        "brand": p["brand"],
+        "shipping_timeline": p["shipping_timeline"],
+        "eta_days": eta_days_from(p["shipping_timeline"]),
+        "seller": {
+            "name": p["seller_name"],
+            "shop": p["seller_shop"],
+            "location": p["seller_location"],
+            "rating": p["seller_rating"],
+            "products": p["seller_products"],
+            "tenure_years": p["seller_tenure_years"],
+            "delivery_partner": p["delivery_partner"],
+            "on_time_rate": p["on_time_rate"],
+        },
+        "dispatch_timeline": "Dispatched within 24 hours",
+        "cod_available": True,
+        "free_delivery": True,
+        "return_days": 30,
+        "replacement_days": 7,
+        "warranty": "1 year brand warranty",
+    }
+
+
+@router.get("/{sku_id}/delivery")
+def get_delivery_details(sku_id: str, user: dict = Depends(auth.get_current_user)):
+    """Pure delivery details — no events, no intervention side effects. Used by
+    the delivery details modal."""
     conn = db.get_conn()
     try:
         p = conn.execute("SELECT * FROM products WHERE sku_id = ?", (sku_id,)).fetchone()
         if not p:
-            return {"ok": False, "detail": "Product not found"}
+            raise HTTPException(status_code=404, detail="Product not found")
+        return {"ok": True, "details": _delivery_details(p)}
+    finally:
+        conn.close()
+
+
+@router.post("/{sku_id}/delivery_info")
+def delivery_info(sku_id: str, user: dict = Depends(auth.get_current_user)):
+    """Delivery Learn More — bifurcated by design:
+    • If an intervention has already occurred this epoch, the button is NOT an
+      intervention trigger — it opens the delivery details modal directly. When
+      that earlier intervention IS the still-open RC_DELIVERY row, this click IS
+      the interaction: logged as 'learn_more' (row flips to 'interacted').
+    • Only when no intervention exists this epoch does the click act as the
+      trigger (RC_DELIVERY toast fires).
+    States: interacted = Learn More / viewed delivery details;
+    converted = purchase after seeing (mark_converted at checkout)."""
+    conn = db.get_conn()
+    try:
+        p = conn.execute("SELECT * FROM products WHERE sku_id = ?", (sku_id,)).fetchone()
+        if not p:
+            raise HTTPException(status_code=404, detail="Product not found")
         row = conn.execute("SELECT session_id FROM user_state WHERE user_id = ?",
                            (user["user_id"],)).fetchone()
+        details = _delivery_details(p)
         if not row or not row["session_id"]:
-            return {"ok": True, "triggered": False}
+            return {"ok": True, "triggered": False, "intervention_occurred": False,
+                    "interacted": False, "details": details}
         import time as _t
         session_id = row["session_id"]
-        # Log the event
         conn.execute(
             "INSERT INTO session_events (session_id, user_id, event_type, sku_id, query, ts_epoch_ms) "
             "VALUES (?, ?, 'delivery_learn_more', ?, 'manual trigger', ?)",
             (session_id, user["user_id"], sku_id, int(_t.time() * 1000)),
         )
         conn.commit()
-        # Direct trigger
+
         from app import decision
-        product_ctx = {
-            "title": p["title"], "brand": p["brand"], "price_inr": p["price_inr"],
-            "shipping_timeline": p["shipping_timeline"],
-        }
-        result = decision.trigger_delivery_intervention(user["user_id"], session_id, product_ctx)
-        return {"ok": True, "triggered": result is not None, "result": result}
+        ep = decision._epoch_of(conn, user["user_id"])
+        existing = None
+        if ep is not None and ep[0] == session_id:
+            existing = conn.execute(
+                "SELECT id, root_cause_id, user_response FROM intervention_log "
+                "WHERE session_id = ? AND cart_epoch = ? LIMIT 1",
+                (session_id, ep[1]),
+            ).fetchone()
+
+        if existing is None:
+            # No intervention this epoch → this click IS the trigger.
+            product_ctx = {
+                "sku_id": p["sku_id"], "title": p["title"], "brand": p["brand"],
+                "price_inr": p["price_inr"],
+                "shipping_timeline": p["shipping_timeline"],
+            }
+            result = decision.trigger_delivery_intervention(user["user_id"], session_id, product_ctx)
+            return {"ok": True, "triggered": result is not None, "intervention_occurred": False,
+                    "interacted": False, "details": details}
+
+        # An intervention already occurred this epoch → modal path. If it is the
+        # still-open delivery row, the Learn More click is its interact action.
+        interacted = False
+        if existing["root_cause_id"] == "RC_DELIVERY" and existing["user_response"] is None:
+            decision.record_interaction(conn, existing["id"], "interact", "learn_more")
+            conn.commit()
+            interacted = True
+        return {"ok": True, "triggered": False, "intervention_occurred": True,
+                "interacted": interacted, "intervention_id": existing["id"],
+                "details": details}
     finally:
         conn.close()
 

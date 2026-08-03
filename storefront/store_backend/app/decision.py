@@ -1,5 +1,5 @@
 """
-Decision engine — multi-intervention per cart-epoch, 120s window anchored at first add.
+Decision engine — single intervention per cart-epoch, 120s window anchored at first add.
 
 Model:
   * Every meaningful event is logged to session_events (admin trail).
@@ -11,7 +11,13 @@ Model:
                               FINAL evaluation — after window_close the epoch closes and
                               no further events evaluate until reset/checkout rolls a
                               fresh cart_epoch
-  * Each at-risk verdict pushes a new intervention (toast stacks in the UI).
+  * Single intervention per epoch: any at-risk verdict (model or deterministic)
+    closes the epoch — at most one intervention row per epoch (RC_PAYMENT_ISSUE is the
+    sole exception: a checkout-time event that may coexist with the shopping row).
+  * 3-state logging: user_response ∈ {NULL (open), 'converted', 'interacted', 'ignored'}.
+    Checkout converts every open/interacted row of the epoch; logout or 600s inactivity
+    resolves open rows to 'ignored'; CTA clicks/interactions flip rows to 'interacted'
+    and append to intervention_actions.
   * Cart emptied via reset/checkout rolls cart_epoch -> next epoch re-arms from scratch.
 """
 
@@ -32,7 +38,7 @@ if not logger.handlers:
 
 WINDOW_MS = 120_000            # fixed: matches training semantics (t_add .. t_add+120s)
 DEBOUNCE_S = 0.8               # debounce on non-decisive event streams
-IGNORE_AFTER_S = 60            # unresponded interventions -> 'ignored' (local admin state)
+IGNORE_AFTER_S = 600           # unresponded interventions -> 'ignored' (10-min inactivity)
 HEARTBEAT_BEAT_MS = 10_000     # frontend posts a heartbeat every 10s on the open PDP
 HEARTBEAT_DECISIVE_MS = 50_000 # >= 50s dwell on ONE SKU => decisive
 
@@ -128,46 +134,32 @@ def _upsert_decision(conn, session_id: str, decision: dict, epoch: int) -> None:
         logger.debug("[WS] Push failed: %s", e)
 
 
-def _supersede_open(conn, session_id: str, only_cause: str | None = None) -> None:
-    """Mark still-open interventions as superseded. With stacked toasts, only the
-    SAME cause is superseded (the toast we're about to re-push) — other causes'
-    open toasts stay answerable in the UI and admin funnel."""
-    if only_cause is not None:
-        conn.execute(
-            "UPDATE intervention_log SET user_response = 'superseded' "
-            "WHERE session_id = ? AND user_response IS NULL AND root_cause_id = ?",
-            (session_id, only_cause),
-        )
-    else:
-        conn.execute(
-            "UPDATE intervention_log SET user_response = 'superseded' "
-            "WHERE session_id = ? AND user_response IS NULL",
-            (session_id,),
-        )
-
-
 def _upsert_intervention(conn, session_id: str, ts: str, cause: str,
                          explanation: str, headline: str, body: str,
                          features_json: str | None = None, shap_drivers: str | None = None,
-                         decision_source: str = "model") -> int:
-    """Insert (or update, per session+cause) the intervention row and return its id.
+                         decision_source: str = "model", cart_epoch: int = 1) -> int:
+    """Insert (or update, per session+cause+epoch) the intervention row and return its id.
     features_json caches the exact evaluated feature vector so on-demand admin
-    explainability (Gemini) can replug it later without recomputation."""
+    explainability (Gemini) can replug it later without recomputation.
+    NOTE: cart_epoch must be passed explicitly — the column default is only a
+    backstop; relying on it would pin every epoch to 1."""
     conn.execute(
         """
         INSERT INTO intervention_log
-            (ts, session_id, root_cause_id, explanation, headline, body, llm_used, features_json, shap_drivers, decision_source)
-        VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
-        ON CONFLICT(session_id, root_cause_id) DO UPDATE SET
+            (ts, session_id, cart_epoch, root_cause_id, explanation, headline, body, llm_used, features_json, shap_drivers, decision_source)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+        ON CONFLICT(session_id, root_cause_id, cart_epoch) DO UPDATE SET
             ts=excluded.ts, explanation=excluded.explanation,
             headline=excluded.headline, body=excluded.body,
             features_json=excluded.features_json, shap_drivers=excluded.shap_drivers,
             decision_source=excluded.decision_source
         """,
-        (ts, session_id, cause, explanation, headline, body, features_json, shap_drivers, decision_source),
+        (ts, session_id, cart_epoch, cause, explanation, headline, body,
+         features_json, shap_drivers, decision_source),
     )
     return conn.execute(
-        "SELECT id FROM intervention_log WHERE session_id = ? AND root_cause_id = ?",
+        "SELECT id FROM intervention_log WHERE session_id = ? AND root_cause_id = ? "
+        "ORDER BY id DESC LIMIT 1",
         (session_id, cause),
     ).fetchone()["id"]
 
@@ -245,10 +237,17 @@ def _product_context(conn, session_id: str, anchor_ts: int) -> dict | None:
 
     sim_products = []
     for sku in alt_skus:
-        s = conn.execute("SELECT sku_id, title, price_inr, rating FROM products WHERE sku_id = ?", (sku,)).fetchone()
+        s = conn.execute(
+            "SELECT sku_id, title, price_inr, rating, review_count, emi_available, "
+            "shipping_timeline FROM products WHERE sku_id = ?", (sku,),
+        ).fetchone()
         if s:
-            sim_products.append({"sku_id": s["sku_id"], "title": s["title"],
-                                 "price_inr": s["price_inr"], "rating": s["rating"]})
+            sim_products.append({
+                "sku_id": s["sku_id"], "title": s["title"],
+                "price_inr": s["price_inr"], "rating": s["rating"],
+                "review_count": s["review_count"], "emi_available": s["emi_available"],
+                "shipping_timeline": s["shipping_timeline"],
+            })
     return {
         "title": anchor["title"],
         "brand": anchor["brand"],
@@ -260,7 +259,10 @@ def _product_context(conn, session_id: str, anchor_ts: int) -> dict | None:
         "shipping_timeline": anchor["shipping_timeline"],
         "review_summary": anchor["review_summary"],
         "anchor_product": {"sku_id": anchor["sku_id"], "title": anchor["title"],
-                           "price_inr": anchor["price_inr"], "rating": anchor["rating"]},
+                           "price_inr": anchor["price_inr"], "rating": anchor["rating"],
+                           "review_count": anchor["review_count"],
+                           "emi_available": anchor["emi_available"],
+                           "shipping_timeline": anchor["shipping_timeline"]},
         "similar_products": sim_products,
     }
 
@@ -271,15 +273,19 @@ def _category_of(conn, sku_id: str) -> str | None:
 
 
 def _sweep_ignored(conn) -> None:
-    """Unresponded interventions older than IGNORE_AFTER_S become 'ignored'
-    (purely local admin state — no feedback export)."""
+    """Open interventions older than IGNORE_AFTER_S become 'ignored' — the
+    10-minute inactivity resolution rule of the 3-state model."""
     cutoff = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - IGNORE_AFTER_S))
     rows = conn.execute(
         "SELECT id FROM intervention_log WHERE user_response IS NULL AND ts < ?",
         (cutoff,),
     ).fetchall()
+    now = _now_ms()
     for r in rows:
-        conn.execute("UPDATE intervention_log SET user_response = 'ignored' WHERE id = ?", (r["id"],))
+        conn.execute(
+            "UPDATE intervention_log SET user_response = 'ignored', responded_ts = ? WHERE id = ?",
+            (now, r["id"]),
+        )
 
 
 def _cancel_close_timer(session_id: str) -> None:
@@ -330,9 +336,10 @@ def _log_eval_row(conn, session_id: str, trigger: str, result: dict,
 
 
 def _mark_closed(session_id: str, epoch: int) -> None:
-    """Called when an epoch's window_close lands — the epoch is DONE. All later
-    events are logged to session_events only (admin trail) until cart reset or
-    checkout rolls cart_epoch, which clears this flag via reset_session()."""
+    """Closes the epoch after its single intervention verdict lands (window_close,
+    any at-risk model verdict, or a deterministic trigger). The epoch is DONE —
+    later events are logged to session_events only (admin trail) until cart reset
+    or checkout rolls cart_epoch, which clears this flag via reset_session()."""
     with _lock:
         _epoch_done[session_id] = epoch
         _epoch_closed[session_id] = epoch
@@ -504,12 +511,11 @@ def _evaluate(session_id: str, trigger: str, user_id: int,
             # For other triggers, epoch stays open to allow re-evaluation.
         elif guardrail or (confidence is not None and confidence < 0.60):
             # Genuine low-confidence guardrail: honest soft nudge.
-            _supersede_open(conn, session_id, only_cause=cause)
             iv_id = _upsert_intervention(conn, session_id, ts, cause, base["explanation"],
                                          GUARDRAIL_COPY["headline"], GUARDRAIL_COPY["body"],
                                          features_json=json.dumps(feats) if feats else None,
                                          shap_drivers=result.get("shap_drivers"),
-                                         decision_source=decision_source)
+                                         decision_source=decision_source, cart_epoch=epoch)
             _upsert_decision(conn, session_id, {**base, "state": STATE_GUARDRAIL,
                                                 **GUARDRAIL_COPY,
                                                 "intervention_id": iv_id}, epoch)
@@ -517,13 +523,12 @@ def _evaluate(session_id: str, trigger: str, user_id: int,
             _mark_closed(session_id, epoch)
         else:
             # Specific cause with high confidence.
-            _supersede_open(conn, session_id, only_cause=cause)
             iv_id = _upsert_intervention(conn, session_id, ts, cause, base["explanation"],
                                          result.get("intervention_headline"),
                                          result.get("intervention_body"),
                                          features_json=json.dumps(feats) if feats else None,
                                          shap_drivers=result.get("shap_drivers"),
-                                         decision_source=decision_source)
+                                         decision_source=decision_source, cart_epoch=epoch)
             llm_used = 1 if copy_source == "gemini" else 0
             conn.execute(
                 "UPDATE intervention_log SET llm_used = ? WHERE session_id = ? AND root_cause_id = ?",
@@ -671,9 +676,8 @@ def trigger_delivery_intervention(user_id: int, session_id: str, product_ctx: di
         body = f"Order {short} today; returns are on us if it's not right for you."
         explanation = "Signal: user explicitly clicked Delivery Learn More — direct RC_DELIVERY trigger (bypasses ML)."
 
-        _supersede_open(conn, session_id, only_cause=cause)
         iv_id = _upsert_intervention(conn, session_id, ts, cause, explanation, headline, body,
-                                     decision_source="deterministic_override")
+                                     decision_source="deterministic_override", cart_epoch=epoch)
 
         decision = {
             "ts": ts, "state": STATE_SPECIFIC, "at_risk": 1, "risk_score": None,
@@ -682,12 +686,259 @@ def trigger_delivery_intervention(user_id: int, session_id: str, product_ctx: di
             "shap_drivers": None, "intervention_id": iv_id,
             "decision_source": "deterministic_override",
         }
+        if product_ctx and product_ctx.get("sku_id"):
+            decision["anchor_product"] = {
+                "sku_id": product_ctx["sku_id"],
+                "title": product_ctx.get("title"),
+                "brand": product_ctx.get("brand"),
+                "price_inr": product_ctx.get("price_inr"),
+                "shipping_timeline": product_ctx.get("shipping_timeline"),
+            }
         _upsert_decision(conn, session_id, decision, epoch)
         _mark_closed(session_id, epoch)
 
         conn.commit()
         logger.info("[%s] DIRECT DELIVERY TRIGGER: iv_id=%d — epoch closed", session_id[:12], iv_id)
         return {"intervention_id": iv_id, "headline": headline, "body": body}
+    finally:
+        conn.close()
+
+
+def monthly_emi(price_inr: float) -> int:
+    """No-cost EMI installment: price split into 3, rounded to the nearest 10."""
+    return max(int(round(int(price_inr) / 3 / 10) * 10), 0)
+
+
+def preview_remove_intervention(user_id: int, session_id: str, sku_id: str) -> dict | None:
+    """Synchronous RC_PRICE removal gate (blocking modal). Evaluates BEFORE the
+    item is deleted; the frontend only performs the real remove after the modal
+    resolves. Returns a modal payload when the removal should be blocked
+    (at-risk + RC_PRICE cause). The 0.60 confidence guardrail gate is
+    deliberately bypassed here: the guardrail exists to avoid wrong-copy
+    widgets, but the modal copy is removal-context-specific, so a low-
+    confidence RC_PRICE removal still gets the modal. Creates the epoch's
+    single intervention row and closes the epoch; the row resolves via the
+    modal actions (interact / ignore) or checkout conversion."""
+    conn = db.get_conn()
+    try:
+        ep = _epoch_of(conn, user_id)
+        if ep is None or ep[0] != session_id:
+            return None
+        _, epoch = ep
+        if _epoch_closed.get(session_id) == epoch:
+            return None  # single intervention per epoch already delivered
+
+        p = conn.execute("SELECT * FROM products WHERE sku_id = ?", (sku_id,)).fetchone()
+        if not p:
+            return None
+
+        epoch_start_ts = _epoch_start(conn, user_id)
+        anchor = _session_anchor(conn, session_id, epoch_start_ts)
+        if anchor is None:
+            return None
+        feats = features.compute_features(conn, session_id, anchor, _now_ms())
+        if feats is None:
+            return None
+        product_ctx = _product_context(conn, session_id, anchor)
+        try:
+            result = ai_client.evaluate(session_id, feats, product_ctx)
+        except Exception as e:
+            logger.error("[%s] remove-preview evaluate failed: %s — plain remove", session_id[:12], e)
+            return None
+        if not bool(result.get("at_risk")) or result.get("root_cause_id", "RC_GENERIC") != "RC_PRICE":
+            return None
+
+        # ── Modal path: the epoch's single intervention ──
+        ts = time.strftime("%Y-%m-%d %H:%M:%S")
+        price = int(p["price_inr"])
+        monthly = monthly_emi(price)
+        words = str(p["title"] or "").split("(")[0].strip().split()
+        short = " ".join(words[:4]) + ("…" if len(words) > 4 else "") if words else "this item"
+        tier = "emi" if p["emi_available"] else "low"
+        if tier == "emi":
+            headline = f"Split ₹{price:,} into 3 EMIs of ₹{monthly:,}/mo"
+            body = f"No-cost EMI on {short} — keep it and pay over time instead of all at once."
+        else:
+            headline = f"Remove {short}?"
+            body = "We'll flag you the moment the price drops below what you're seeing now."
+        explanation = "Signal: remove_from_cart with RC_PRICE verdict — blocking removal modal (confidence gate bypassed)."
+
+        iv_id = _upsert_intervention(conn, session_id, ts, "RC_PRICE", explanation, headline, body,
+                                     decision_source="model", cart_epoch=epoch)
+        _mark_closed(session_id, epoch)
+        conn.commit()
+        logger.info("[%s] REMOVE-PREVIEW MODAL: iv_id=%d tier=%s — item kept, epoch closed",
+                    session_id[:12], iv_id, tier)
+        return {
+            "intervention_id": iv_id,
+            "sku_id": sku_id,
+            "title": p["title"],
+            "brand": p["brand"],
+            "image_url": p["image_url"],
+            "price_inr": price,
+            "monthly": monthly,
+            "emi_available": int(p["emi_available"] or 0),
+            "tier": tier,
+            "headline": headline,
+            "body": body,
+        }
+    finally:
+        conn.close()
+
+
+def record_interaction(conn, intervention_id: int, response: str,
+                       action: str | None = None, payload: dict | None = None) -> dict:
+    """3-state respond handler. Every call appends to intervention_actions;
+    'interact' additionally flips the open row to 'interacted'. 'dismiss' leaves
+    the row open (converted wins later). Returns {session_id, state}."""
+    row = conn.execute(
+        "SELECT session_id, cart_epoch, user_response FROM intervention_log WHERE id = ?",
+        (intervention_id,),
+    ).fetchone()
+    if not row:
+        raise ValueError("intervention not found")
+    act = action or ("dismissed" if response == "dismiss" else "interacted")
+    conn.execute(
+        "INSERT INTO intervention_actions (intervention_id, session_id, cart_epoch, action, action_ts, payload_json) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (intervention_id, row["session_id"], row["cart_epoch"], act, _now_ms(),
+         json.dumps(payload) if payload else None),
+    )
+    state = row["user_response"]
+    if response == "interact" and state is None:
+        conn.execute(
+            "UPDATE intervention_log SET user_response = 'interacted', responded_ts = ?, action = ? "
+            "WHERE id = ?",
+            (_now_ms(), act, intervention_id),
+        )
+        state = "interacted"
+    if response == "ignore" and state is None:
+        # Explicit ignored (removal modal close / remove-anyway): unlike
+        # 'dismiss', the row is RESOLVED — it can no longer convert.
+        conn.execute(
+            "UPDATE intervention_log SET user_response = 'ignored', responded_ts = ?, action = ? "
+            "WHERE id = ?",
+            (_now_ms(), act, intervention_id),
+        )
+        state = "ignored"
+    return {"session_id": row["session_id"], "state": state}
+
+
+def mark_converted(conn, user_id: int, session_id: str, order_id: str) -> None:
+    """Checkout success: every open or interacted row of the CURRENT cart epoch
+    becomes 'converted' (uniform — the cart converted, no cause attribution).
+    Rows already 'ignored' stay ignored. Call BEFORE the cart_epoch roll."""
+    epoch_row = conn.execute(
+        "SELECT cart_epoch FROM user_state WHERE user_id = ?", (user_id,)
+    ).fetchone()
+    if not epoch_row:
+        return
+    conn.execute(
+        "UPDATE intervention_log SET user_response = 'converted', responded_ts = ?, order_id = ? "
+        "WHERE session_id = ? AND cart_epoch = ? "
+        "AND (user_response IS NULL OR user_response = 'interacted')",
+        (_now_ms(), order_id, session_id, epoch_row["cart_epoch"]),
+    )
+
+
+def mark_ignored_for_logout(conn, session_id: str) -> None:
+    """Logout ends the session: all open rows resolve to 'ignored'."""
+    conn.execute(
+        "UPDATE intervention_log SET user_response = 'ignored', responded_ts = ? "
+        "WHERE session_id = ? AND user_response IS NULL",
+        (_now_ms(), session_id),
+    )
+
+
+def create_price_alert(user_id: int, session_id: str, sku_id: str, target_price_inr: float) -> dict:
+    """Set a price-drop alert for a SKU. If the target is already >= the current
+    price, the alert fires immediately (honest behaviour — no waiting)."""
+    conn = db.get_conn()
+    try:
+        p = conn.execute("SELECT price_inr, title FROM products WHERE sku_id = ?", (sku_id,)).fetchone()
+        if not p:
+            raise ValueError("product not found")
+        conn.execute(
+            "INSERT INTO price_alerts (session_id, user_id, sku_id, target_price_inr, created_ts, status) "
+            "VALUES (?, ?, ?, ?, ?, 'active')",
+            (session_id, user_id, sku_id, target_price_inr, _now_ms()),
+        )
+        fired = []
+        if p["price_inr"] <= target_price_inr:
+            fired = _fire_price_alerts(conn)
+        conn.commit()
+        return {"sku_id": sku_id, "title": p["title"], "target_price_inr": target_price_inr,
+                "current_price_inr": p["price_inr"], "fired": bool(fired)}
+    finally:
+        conn.close()
+
+
+def _fire_price_alerts(conn) -> list[dict]:
+    """Flip active alerts whose catalog price has hit the target. Returns the
+    triggered alerts for WS delivery."""
+    rows = conn.execute(
+        "SELECT pa.id, pa.session_id, pa.sku_id, pa.target_price_inr, p.title, p.price_inr "
+        "FROM price_alerts pa JOIN products p ON p.sku_id = pa.sku_id "
+        "WHERE pa.status = 'active' AND p.price_inr <= pa.target_price_inr"
+    ).fetchall()
+    fired = []
+    for r in rows:
+        conn.execute(
+            "UPDATE price_alerts SET status = 'triggered', triggered_ts = ? WHERE id = ?",
+            (_now_ms(), r["id"]),
+        )
+        fired.append({
+            "session_id": r["session_id"], "sku_id": r["sku_id"], "title": r["title"],
+            "target_price_inr": r["target_price_inr"], "new_price_inr": r["price_inr"],
+        })
+    return fired
+
+
+def check_price_alerts(conn) -> list[dict]:
+    return _fire_price_alerts(conn)
+
+
+def trigger_payment_intervention(user_id: int, session_id: str) -> dict | None:
+    """RC_PAYMENT_ISSUE — checkout-time technical event. NOT subject to the
+    epoch-closed gate (payment can fail after the shopping epoch already closed),
+    but DOES close the epoch on the way out so no further shopping widget can
+    fire alongside the payment-failure UI. Coexists with the shopping row in the
+    same epoch via UNIQUE(session_id, root_cause_id, cart_epoch)."""
+    conn = db.get_conn()
+    try:
+        ep = _epoch_of(conn, user_id)
+        if ep is None or ep[0] != session_id:
+            return None
+        _, epoch = ep
+
+        ts = time.strftime("%Y-%m-%d %H:%M:%S")
+        cause = "RC_PAYMENT_ISSUE"
+        headline = "Payment didn't go through"
+        body = "Your payment was declined — contact support to complete your order. Your cart is safe."
+        explanation = "Signal: checkout payment failure — direct RC_PAYMENT_ISSUE trigger (bypasses ML, exempt from epoch-closed gate)."
+
+        iv_id = _upsert_intervention(conn, session_id, ts, cause, explanation, headline, body,
+                                     decision_source="event", cart_epoch=epoch)
+        # No current_decision upsert: the shopping decision (if any) must stay
+        # visible; the payment failure surfaces via the checkout response.
+        _mark_closed(session_id, epoch)
+
+        conn.commit()
+        logger.info("[%s] PAYMENT TRIGGER: iv_id=%d — epoch closed", session_id[:12], iv_id)
+        return {"intervention_id": iv_id, "headline": headline, "body": body}
+    finally:
+        conn.close()
+
+
+def run_sweep() -> list[dict]:
+    """Background housekeeping: resolve stale open rows to 'ignored' (600s) and
+    fire due price alerts. Returns triggered alerts for WS delivery."""
+    conn = db.get_conn()
+    try:
+        _sweep_ignored(conn)
+        fired = _fire_price_alerts(conn)
+        conn.commit()
+        return fired
     finally:
         conn.close()
 

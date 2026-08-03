@@ -3,14 +3,16 @@ import json
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app import auth, db
+from app import auth, db, decision
 
 router = APIRouter(prefix="/session", tags=["session"])
 
 
 class RespondRequest(BaseModel):
     intervention_id: int
-    response: str  # clicked | dismissed | converted
+    response: str  # dismiss | interact | ignore
+    action: str | None = None  # dismissed | clicked_emi | set_alert | removed_anyway | chat_opened | asked_question | contacted_support | viewed_seller ...
+    payload: dict | None = None
 
 
 def _get_session_id(conn, user_id: int) -> str | None:
@@ -74,17 +76,17 @@ def current_session(user: dict = Depends(auth.get_current_user)):
 
 @router.post("/intervention/respond")
 def respond(req: RespondRequest, user: dict = Depends(auth.get_current_user)):
-    if req.response not in ("clicked", "dismissed", "converted"):
-        raise HTTPException(status_code=400, detail="response must be clicked/dismissed/converted")
+    if req.response not in ("dismiss", "interact", "ignore"):
+        raise HTTPException(status_code=400, detail="response must be dismiss/interact/ignore")
     conn = db.get_conn()
     try:
         session_id = _get_session_id(conn, user["user_id"])
-        row = conn.execute(
-            "UPDATE intervention_log SET user_response = ? WHERE id = ? AND session_id = ? "
-            "RETURNING session_id",
-            (req.response, req.intervention_id, session_id),
-        ).fetchone()
-        if not row:
+        try:
+            res = decision.record_interaction(conn, req.intervention_id, req.response,
+                                              req.action, req.payload)
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Intervention not found")
+        if res["session_id"] != session_id:
             raise HTTPException(status_code=404, detail="Intervention not found for this session")
         # Handled intervention must not re-appear on the next poll — clear or
         # roll back current_decision so the dismissed iv can never resurrect.
@@ -112,6 +114,6 @@ def respond(req: RespondRequest, user: dict = Depends(auth.get_current_user)):
             })
         except Exception:
             pass
-        return {"status": "ok", "response": req.response}
+        return {"status": "ok", "response": req.response, "state": res["state"]}
     finally:
         conn.close()
