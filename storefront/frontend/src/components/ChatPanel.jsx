@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, cancelChat, compareProducts, sendChat, startChat } from "../api";
 import { md, citeNums } from "../lib/md";
 
@@ -101,7 +102,7 @@ export default function ChatPanel({ mode, skuId, title, onClose }) {
     ? SUBTITLE.compare(2)
     : SUBTITLE[mode];
 
-  return (
+  return createPortal(
     <div className="chat-modal-overlay" onClick={onClose}>
       <div className="chat-modal-box" role="dialog" aria-label="CartFlip Assistant" onClick={(e) => e.stopPropagation()}>
         <div className="chat-modal-header">
@@ -183,6 +184,7 @@ export default function ChatPanel({ mode, skuId, title, onClose }) {
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
