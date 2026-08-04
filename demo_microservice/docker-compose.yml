@@ -1,0 +1,9 @@
+services:
+  demo:
+    build: .
+    container_name: cartflip_demo_microservice
+    ports:
+      - "8000:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
