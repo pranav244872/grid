@@ -13,7 +13,7 @@ function fmtClock(ms) {
 }
 
 /* ── RC_PRICE free-delivery offer (separate from the EMI widget) ─────────
-   "Free delivery on this order — today only." The action button IS the claim:
+   "Free delivery on this order (today only)." The action button IS the claim:
    clicking it grants the cart-wide waiver server-side (one call also flips the
    intervention row to 'interacted'), then redirects to /cart where the fee
    shows ₹0 and checkout is one tap away. Anything added later stays free. */
@@ -28,7 +28,7 @@ export default function FreeDeliveryWidget({ interventionId, onDismiss, onIntera
   const claimedRef = useRef(false);
 
   // Server-authoritative deadline (epoch ms). Client clock only drives the
-  // ticking display — validity is re-checked server-side at claim + checkout.
+  // ticking display - validity is re-checked server-side at claim + checkout.
   const expires = offerExpiresAt ? new Date(offerExpiresAt).getTime() : null;
 
   useEffect(() => {
@@ -57,7 +57,7 @@ export default function FreeDeliveryWidget({ interventionId, onDismiss, onIntera
     } catch (e) {
       claimedRef.current = false;
       setBusy(false);
-      setError("Couldn't claim the offer — try again.");
+      setError("Couldn't claim the offer. Try again.");
     }
   };
 
@@ -67,10 +67,10 @@ export default function FreeDeliveryWidget({ interventionId, onDismiss, onIntera
       footer={
         <>
           {done ? (
-            <span className="widget-done">✓ Free delivery active on this order — check out any time before midnight</span>
+            <span className="widget-done">✓ Free delivery active on this order. Check out any time before midnight</span>
           ) : expired ? (
             <>
-              <span className="widget-done">This offer ended at midnight — standard delivery charges apply.</span>
+              <span className="widget-done">This offer ended at midnight. Standard delivery charges apply.</span>
               <Cta kind="secondary" onClick={() => navigate("/cart")}>View cart</Cta>
             </>
           ) : (
@@ -79,7 +79,7 @@ export default function FreeDeliveryWidget({ interventionId, onDismiss, onIntera
                 <div className="fd-countdown">
                   <span className="fd-countdown-label">Offer expires in</span>
                   <span className="fd-countdown-clock">{fmtClock(expires - now)}</span>
-                  <span className="fd-countdown-sub">Add more to your cart — delivery stays free.</span>
+                  <span className="fd-countdown-sub">Add more to your cart. Delivery stays free.</span>
                 </div>
               )}
               <Cta onClick={claimAndGo} busy={busy} disabled={!expires}>Checkout now</Cta>

@@ -1,13 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../../api";
-
-function fmtDur(ms) {
-  if (ms == null || ms < 0) return "—";
-  const s = Math.round(ms / 1000);
-  if (s < 60) return `${s}s`;
-  return `${Math.floor(s / 60)}m ${s % 60}s`;
-}
+import { formatDateTime, formatDuration } from "../../utils/format";
 
 export default function UserDetail() {
   const { userId } = useParams();
@@ -67,16 +61,16 @@ export default function UserDetail() {
             </thead>
             <tbody>
               {(!sess || sess.sessions.length === 0) && (
-                <tr><td colSpan={6} className="ad-empty">No sessions yet — the shopper hasn't browsed.</td></tr>
+                <tr><td colSpan={6} className="ad-empty">No sessions yet. The shopper hasn't browsed.</td></tr>
               )}
               {(sess?.sessions || []).map((s) => (
                 <tr key={s.session_id}
                     className="ad-row-link"
                     onClick={() => nav(`/admin/session/${s.session_id}?from=%2Fadmin%2Fusers%2F${userId}`)}>
                   <td className="mono">{s.session_id.slice(0, 16)}…</td>
-                  <td className="ad-td-time">{new Date(s.started_ts).toLocaleString()}</td>
-                  <td className="ad-td-time">{new Date(s.last_ts).toLocaleString()}</td>
-                  <td>{fmtDur(s.last_ts - s.started_ts)}</td>
+                  <td className="ad-td-time">{formatDateTime(s.started_ts)}</td>
+                  <td className="ad-td-time">{formatDateTime(s.last_ts)}</td>
+                  <td>{formatDuration(s.last_ts - s.started_ts)}</td>
                   <td>{s.event_count}</td>
                   <td>{s.is_live
                         ? <span className="ad-chip ad-chip-live">● LIVE</span>

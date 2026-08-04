@@ -163,7 +163,7 @@ export default function Cart() {
           </svg>
           <h2>Order placed successfully</h2>
           <p className="ct-success-id">Order ID: <span className="mono">{orderId}</span></p>
-          <p className="ct-success-sub">Thank you for your purchase — a confirmation receipt has been issued.</p>
+          <p className="ct-success-sub">Thank you for your purchase. A confirmation receipt has been issued.</p>
           <Link to="/" className="ct-btn-cta">Continue Shopping</Link>
         </div>
       </div>
@@ -217,7 +217,7 @@ export default function Cart() {
                 <span className="icon ct-trust-icon">local_shipping</span>
                 <div>
                   <div className="ct-trust-head">Express Delivery</div>
-                  <div className="ct-trust-sub">Insured &amp; Tracked — free with today's offer</div>
+                  <div className="ct-trust-sub">Insured &amp; Tracked: free with today's offer</div>
                 </div>
               </div>
               <div className="ct-trust-item">
@@ -237,7 +237,7 @@ export default function Cart() {
               <div className="ct-waiver-strip">
                 <span className="icon">local_shipping</span>
                 <div>
-                  <div className="ct-waiver-head">Free delivery on this order — today only</div>
+                  <div className="ct-waiver-head">Free delivery on this order (today only)</div>
                   <div className="ct-waiver-sub">Add more to your cart, it stays free. Valid till midnight.</div>
                 </div>
               </div>

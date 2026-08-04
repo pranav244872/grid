@@ -120,9 +120,9 @@ const CATEGORY_FALLBACKS = {
   "Smartwatches & Wearables": "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop",
   "Home Electronics & TVs": "https://images.unsplash.com/photo-1593784991095-a205069470b6?w=600&auto=format&fit=crop",
   "Fashion & Sneakers": "https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=600&auto=format&fit=crop",
-  "Cameras & Gaming": "https://images.unsplash.com/photo-1606813907291-d86efa9b94db?w=600&auto=format&fit=crop",
+  "Cameras": "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=600&auto=format&fit=crop",
+  "Gaming Consoles": "https://images.unsplash.com/photo-1606813907291-d86efa9b94db?w=600&auto=format&fit=crop",
   "Home & Kitchen Appliances": "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?w=600&auto=format&fit=crop",
-  "Books & Stationery": "https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=600&auto=format&fit=crop",
   "Sports & Fitness": "https://images.unsplash.com/photo-1517838277536-f5f99be501cd?w=600&auto=format&fit=crop"
 };
 
@@ -239,20 +239,10 @@ export default function Product() {
   const { count: cartCount, refresh: refreshCart } = useCart();
   const { openDelivery, openRemoveModal, setRemoveLoading } = useSession();
 
-  // Delivery Learn More: an intervention for this epoch means the button is NOT
-  // an intervention trigger — it opens the delivery details modal directly.
-  // Only with no intervention yet does the click act as the RC_DELIVERY trigger
-  // (backend decides; the toast then pops via WS).
-  const learnMoreDelivery = async () => {
-    try {
-      const res = await api(`/products/${sku}/delivery_info`, { method: "POST" });
-      if (!res?.triggered) {
-        openDelivery(sku, p?.title || sku);
-      }
-    } catch (e) {
-      openDelivery(sku, p?.title || sku);
-    }
-  };
+  // Delivery Learn More: pure UI affordance - opens the delivery details modal
+  // directly. No intervention side effects (RC_DELIVERY was removed from the
+  // system; delivery answers live in the modal + chat).
+  const learnMoreDelivery = () => openDelivery(sku, p?.title || sku);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -283,14 +273,14 @@ export default function Product() {
         const res = await api(`/products/${sku}/heartbeat`, { method: "POST" });
         if (res.evaluated) {
           console.log(
-            `%c[Heartbeat 🎯]%c beat #${beats} — evaluation fired (epoch ${res.epoch})`,
+            `%c[Heartbeat 🎯]%c beat #${beats}: evaluation fired (epoch ${res.epoch})`,
             "background: #5433eb; color: #fff; font-weight: bold; padding: 2px 6px; border-radius: 4px;",
             "color: #1e1b4b;"
           );
         }
         if (res.frozen) {
           console.log(
-            `%c[CartFlip ML 💤]%c Epoch ${res.epoch} closed — 120s window completed. Beats still logged.`,
+            `%c[CartFlip ML 💤]%c Epoch ${res.epoch} closed. 120s window completed. Beats still logged.`,
             "background: #6b7280; color: #fff; font-weight: bold; padding: 2px 6px; border-radius: 4px;",
             "color: #9ca3af;"
           );
@@ -415,7 +405,7 @@ export default function Product() {
             {p.emi_available === 1 && <span className="pd-emi-chip">EMI from {fmtINR(monthly)}/mo</span>}
           </div>
 
-          {/* ── Available Offers (accordion — logs view_offers on expand) ── */}
+          {/* ── Available Offers (accordion - logs view_offers on expand) ── */}
           <div className="pd-offers-accordion">
             <button
               className={`pd-offers-toggle ${offersOpen ? "open" : ""}`}
@@ -435,7 +425,7 @@ export default function Product() {
             {offersOpen && (
               <div className="pd-offers-body">
                 {p.emi_available === 1 && (
-                  <div className="pd-offer"><span className="pd-off-icon">₹</span> No Cost EMI starting {fmtINR(monthly)}/mo — split into 3 interest-free payments</div>
+                  <div className="pd-offer"><span className="pd-off-icon">₹</span> No Cost EMI starting {fmtINR(monthly)}/mo: split into 3 interest-free payments</div>
                 )}
                 <div className="pd-offer"><span className="pd-off-icon">%</span> 10% instant discount with HDFC Bank Credit Card (max ₹1,500)</div>
                 <div className="pd-offer"><span className="pd-off-icon">₹</span> ₹1,500 off on UPI payments above ₹10,000</div>
@@ -500,7 +490,7 @@ export default function Product() {
             )}
             <button
               className="pd-ai-ask-pill"
-              title="Ask CartFlip AI assistant about specifications, warranty, or fit"
+              title="Ask CartFlip assistant about specifications, warranty, or fit"
               onClick={() => setChat({ mode: "product", skuId: sku, title: p.title })}
             >
               <span className="icon pd-sparkle-icon">auto_awesome</span>
@@ -517,7 +507,7 @@ export default function Product() {
           <li>{p.description}</li>
           <li>Rated {p.rating}/5 by {p.review_count.toLocaleString("en-IN")} verified buyers</li>
           <li>{p.brand} · {p.category}</li>
-          <li>{p.emi_available === 1 ? "No-cost EMI — split this purchase across 3 months" : "Attractive offers available at checkout"}</li>
+          <li>{p.emi_available === 1 ? "No-cost EMI: split this purchase across 3 months" : "Attractive offers available at checkout"}</li>
           <li>{p.shipping_timeline} with easy 30-day replacement policy</li>
         </ul>
       </section>

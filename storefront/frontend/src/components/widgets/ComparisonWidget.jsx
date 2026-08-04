@@ -4,7 +4,7 @@ import { compareProducts, fmtINR } from "../../api";
 import { md } from "../../lib/md";
 import WidgetCard, { Cta } from "./WidgetCard";
 
-/* ── RC_COMPARISON: Gemini-rendered side-by-side, spec grid as fallback ── */
+/* ── RC_COMPARISON: AI-rendered side-by-side, spec grid as fallback ── */
 export default function ComparisonWidget({ interventionId, onDismiss, onInteract, similar, headline, body,
                                    product, onOpenChat }) {
   const [llm, setLlm] = useState(null);      // { reply, citations, source } | null
@@ -15,8 +15,9 @@ export default function ComparisonWidget({ interventionId, onDismiss, onInteract
     ? similar.filter((p) => p && p.sku_id)
     : [];
 
-  // The reveal click is the interaction. If Gemini is up, it renders the
-  // comparison (real loading while it generates); otherwise the grid shows.
+  // The reveal click is the interaction. If the AI chat service is up, it
+  // renders the comparison (real loading while it generates); otherwise the
+  // grid shows.
   const reveal = (fn) => {
     fn();
     if (product?.sku_id) {
@@ -60,7 +61,7 @@ export default function ComparisonWidget({ interventionId, onDismiss, onInteract
     },
     {
       label: "Delivery",
-      render: (p) => <span className="cmp-sub">{p.shipping_timeline || "—"}</span>,
+      render: (p) => <span className="cmp-sub">{p.shipping_timeline || "N/A"}</span>,
     },
   ];
 
@@ -113,7 +114,7 @@ export default function ComparisonWidget({ interventionId, onDismiss, onInteract
               )}
             </>
           )}
-          <span className="widget-source">◈ rendered by Gemini · grounded in catalog facts</span>
+          <span className="widget-source">◈ AI-generated comparison · grounded in catalog facts</span>
         </div>
       )}
 
@@ -138,7 +139,7 @@ export default function ComparisonWidget({ interventionId, onDismiss, onInteract
             ))}
           </div>
           {llmState === "fallback" && (
-            <span className="widget-source">◈ LLM unavailable — showing catalog facts</span>
+            <span className="widget-source">◈ AI comparison unavailable; showing catalog facts</span>
           )}
         </>
       )}

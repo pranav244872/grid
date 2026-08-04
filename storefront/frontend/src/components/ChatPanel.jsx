@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, cancelChat, compareProducts, fmtINR, sendChat, startChat } from "../api";
+import { api, cancelChat, compareProducts, sendChat, startChat } from "../api";
 import { md, citeNums } from "../lib/md";
 
 const SUBTITLE = {
@@ -13,9 +13,9 @@ export default function ChatPanel({ mode, skuId, title, onClose }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [opener, setOpener] = useState("");
+  const [error, setError] = useState("");
   const [citeList, setCiteList] = useState([]);
   const [product, setProduct] = useState(null);   // anchor product (thumbnail + pre-fill)
-  const [similar, setSimilar] = useState([]);
   const scrollRef = useRef(null);
 
   const placeholder = {
@@ -24,8 +24,8 @@ export default function ChatPanel({ mode, skuId, title, onClose }) {
     support: "Ask for payment or order assistance...",
   }[mode] || "Ask about this product…";
 
-  // Pre-fill: fetch the anchor product immediately so the panel's first paint
-  // is real content (thumbnail + compact comparison), not a blank canvas.
+  // Pre-fill: fetch the anchor product immediately so the header shows real
+  // content (thumbnail + title), not a blank canvas.
   useEffect(() => {
     if (!skuId) return;
     let cancelled = false;
@@ -33,27 +33,41 @@ export default function ChatPanel({ mode, skuId, title, onClose }) {
       .then((p) => {
         if (cancelled) return;
         setProduct(p);
-        setSimilar((p.similar_products || []).slice(0, 3));
       })
       .catch(() => {});
     return () => { cancelled = true; };
   }, [skuId]);
 
-  useEffect(() => {
+  const loadOpener = () => {
+    setError("");
     setPhase("thinking");
     if (mode === "compare" && skuId) {
       compareProducts(skuId)
         .then((res) => {
-          setOpener(res?.reply || "");
-          if (res?.citations) setCiteList(res.citations);
+          if (res?.reply) {
+            setOpener(res.reply);
+            if (res.citations) setCiteList(res.citations);
+          } else {
+            setError("AI comparison is currently unavailable. Please retry in a moment.");
+          }
           setPhase("ready");
         })
-        .catch(() => setPhase("ready"));
+        .catch(() => {
+          setError("AI comparison is currently unavailable. Please retry in a moment.");
+          setPhase("ready");
+        });
     } else {
       startChat(mode, skuId)
         .then((res) => { setOpener(res.opener); setPhase("ready"); })
-        .catch(() => { setOpener("Chat assistant ready — ask any product question below."); setPhase("ready"); });
+        .catch(() => {
+          setError("AI assistant is currently unavailable. Please retry in a moment.");
+          setPhase("ready");
+        });
     }
+  };
+
+  useEffect(() => {
+    loadOpener();
     return () => { cancelChat().catch(() => {}); };
   }, [mode, skuId]);
 
@@ -78,19 +92,14 @@ export default function ChatPanel({ mode, skuId, title, onClose }) {
       setMessages((m) => [...m, { role: "ai", text: res.reply }]);
       setPhase("ready");
     } catch {
-      setMessages((m) => [...m, { role: "ai", text: "Something went wrong — please retry." }]);
+      setMessages((m) => [...m, { role: "ai", text: "Something went wrong. Please retry." }]);
       setPhase("ready");
     }
   };
 
-  const compareRows = [product, ...similar].filter(Boolean);
   const subtitle = mode === "compare"
-    ? SUBTITLE.compare(compareRows.length || 2)
+    ? SUBTITLE.compare(2)
     : SUBTITLE[mode];
-
-  const fmtEmi = (p) => (p.emi_available === 1
-    ? <span className="cmp-yes">Available</span>
-    : <span className="cmp-no">Not offered</span>);
 
   return (
     <div className="chat-modal-overlay" onClick={onClose}>
@@ -109,44 +118,14 @@ export default function ChatPanel({ mode, skuId, title, onClose }) {
         </div>
 
         <div className="chat-stream" ref={scrollRef}>
-          {/* First paint is never blank: compact structured comparison, instant */}
-          {mode === "compare" && compareRows.length >= 2 && (
-            <div className="chat-prefill">
-              <div className="chat-prefill-head">
-                <span className="icon">compare_arrows</span>
-                <span>Side by side — {compareRows.length} options</span>
-              </div>
-              <div className="cmp-grid" style={{ gridTemplateColumns: `auto repeat(${compareRows.length}, 1fr)` }}>
-                <div className="cmp-attr cmp-corner" />
-                {compareRows.map((p) => (
-                  <div className="cmp-prod" key={p.sku_id || p.title}>
-                    <span className="cmp-title">{p.title}</span>
-                  </div>
-                ))}
-                <div className="cmp-row"><div className="cmp-attr">Price</div>
-                  {compareRows.map((p) => (
-                    <div className="cmp-cell" key={p.sku_id || p.title}>
-                      <div className="cmp-price">{fmtINR(p.price_inr)}</div>
-                      {p.emi_available === 1 && <div className="cmp-sub">{fmtINR(p.price_inr / 12)}/mo</div>}
-                    </div>
-                  ))}
-                </div>
-                <div className="cmp-row"><div className="cmp-attr">EMI</div>
-                  {compareRows.map((p) => <div className="cmp-cell" key={p.sku_id || p.title}>{fmtEmi(p)}</div>)}
-                </div>
-                <div className="cmp-row"><div className="cmp-attr">Rating</div>
-                  {compareRows.map((p) => <div className="cmp-cell" key={p.sku_id || p.title}><span className="cmp-rating">★ {p.rating}</span></div>)}
-                </div>
-                <div className="cmp-row"><div className="cmp-attr">Reviews</div>
-                  {compareRows.map((p) => <div className="cmp-cell" key={p.sku_id || p.title}>{(p.review_count || 0).toLocaleString("en-IN")}</div>)}
-                </div>
-                <div className="cmp-row"><div className="cmp-attr">Delivery</div>
-                  {compareRows.map((p) => <div className="cmp-cell" key={p.sku_id || p.title}><span className="cmp-sub">{p.shipping_timeline || "—"}</span></div>)}
-                </div>
+          {error && (
+            <div className="chat-exchange chat-ai-row">
+              <div className="chat-ai-bubble chat-error-bubble">
+                {error}
+                <button className="chat-retry" onClick={loadOpener}>Try again</button>
               </div>
             </div>
           )}
-
           {opener && (
             <div className="chat-exchange chat-ai-row">
               <div className="chat-ai-bubble chat-first">{md(opener)}</div>
@@ -195,11 +174,11 @@ export default function ChatPanel({ mode, skuId, title, onClose }) {
             className="chat-input"
             placeholder={placeholder}
             value={input}
-            disabled={phase === "thinking"}
+            disabled={phase === "thinking" || !!error}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && send()}
           />
-          <button className="chat-send" aria-label="Send message" disabled={phase !== "ready" || !input.trim()} onClick={send}>
+          <button className="chat-send" aria-label="Send message" disabled={phase !== "ready" || !!error || !input.trim()} onClick={send}>
             <span className="icon">send</span>
           </button>
         </div>

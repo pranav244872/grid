@@ -20,7 +20,7 @@ export default function GlobalResetShortcut() {
       try {
         await api("/cart/reset", { method: "POST" });
         console.log(
-          "%c[CartFlip]%c 🔄 Session reset (Shift+R) — epoch re-armed, intervention cleared.",
+          "%c[CartFlip]%c 🔄 Session reset (Shift+R). Epoch re-armed, intervention cleared.",
           "background: #f59e0b; color: #fff; font-weight: bold; padding: 3px 8px; border-radius: 4px;",
           "color: #b45309; font-weight: 600;"
         );

@@ -1,4 +1,4 @@
-/* Intervention Widgets (Toast) — stacked toasts, newest at bottom, cap enforced in JS */
+/* Intervention Widgets (Toast) - stacked toasts, newest at bottom, cap enforced in JS */
 .toast-container {
   position: fixed;
   bottom: 24px;
@@ -388,7 +388,7 @@
   to   { background-position: -200% 0; }
 }
 
-/* Chat: Gemini thinking block (real — generation takes seconds) */
+/* Chat: AI thinking block (real - generation takes seconds) */
 .chat-thinking-head {
   display: flex;
   align-items: center;

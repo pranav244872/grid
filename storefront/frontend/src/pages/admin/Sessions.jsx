@@ -1,13 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../api";
-
-function fmtDur(ms) {
-  if (ms == null || ms < 0) return "—";
-  const s = Math.round(ms / 1000);
-  if (s < 60) return `${s}s`;
-  return `${Math.floor(s / 60)}m ${s % 60}s`;
-}
+import { formatDateTime, formatDuration } from "../../utils/format";
 
 const OUTCOMES = ["all", "converted", "intervened", "unsuccessful"];
 
@@ -114,14 +108,14 @@ export default function Sessions() {
               >
                 <td className="ad-td-strong">{s.username}</td>
                 <td className="mono">{s.session_id.slice(0, 14)}…</td>
-                <td className="ad-td-time">{new Date(s.started_ts).toLocaleString()}</td>
-                <td>{fmtDur(s.last_ts - s.started_ts)}</td>
+                <td className="ad-td-time">{formatDateTime(s.started_ts)}</td>
+                <td>{formatDuration(s.last_ts - s.started_ts)}</td>
                 <td>{s.event_count}</td>
                 <td>{s.evals}</td>
-                <td>{s.max_risk != null ? s.max_risk.toFixed(2) : "—"}</td>
-                <td>{s.last_cause || "—"}</td>
-                <td>{s.interventions || "—"}</td>
-                <td>{s.spent_inr ? `₹${Number(s.spent_inr).toLocaleString("en-IN")}` : "—"}</td>
+                <td>{s.max_risk != null ? s.max_risk.toFixed(2) : "N/A"}</td>
+                <td>{s.last_cause || "N/A"}</td>
+                <td>{s.interventions || "N/A"}</td>
+                <td>{s.spent_inr ? `₹${Number(s.spent_inr).toLocaleString("en-IN")}` : "N/A"}</td>
                 <td>
                   <span className={`ad-chip ${OUTCOME_CHIP[s.outcome] || "ad-chip"}`}>
                     {s.outcome === "converted"

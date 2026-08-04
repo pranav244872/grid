@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { checkoutCart, fmtINR, cartTotal, respondToIntervention } from "../api";
 
 /**
@@ -20,7 +21,7 @@ export default function PaymentModal({ cart, onSuccess, onFail, onClose, onOpenC
 
   // Staged processing: steps advance while the checkout request is in flight.
   // The transition never fires before the LAST step has shown, so the loading
-  // is honest (min ~1.35s real blocking) — no instant spinner flips.
+  // is honest (min ~1.35s real blocking) - no instant spinner flips.
   useEffect(() => {
     if (phase !== "processing") return;
     if (stepIdx >= STEPS.length - 1) return;
@@ -111,7 +112,7 @@ export default function PaymentModal({ cart, onSuccess, onFail, onClose, onOpenC
             {emiCount > 0 && (
               <div className="pay-emi-plan">
                 <span className="icon">schedule</span>
-                <span>EMI plan on {emiCount} item{emiCount !== 1 ? "s" : ""} — paying 1 of 3 instalments today, 2 recorded as pending.</span>
+                <span>EMI plan on {emiCount} item{emiCount !== 1 ? "s" : ""}: paying 1 of 3 instalments today, with 2 recorded as pending.</span>
               </div>
             )}
             <div className="pay-methods">
@@ -130,7 +131,7 @@ export default function PaymentModal({ cart, onSuccess, onFail, onClose, onOpenC
             {method !== "COD" && (
               <label className="pay-simulate">
                 <input type="checkbox" checked={simulate} onChange={(e) => setSimulate(e.target.checked)} />
-                <span>Simulate payment failure (demo)</span>
+                <span>Simulate payment failure</span>
               </label>
             )}
             <button className="pay-cta" onClick={pay}>Pay {fmtINR(cartTotal(cart))}</button>
@@ -169,7 +170,7 @@ export default function PaymentModal({ cart, onSuccess, onFail, onClose, onOpenC
             <div className="pay-fail-icon"><span className="icon">error</span></div>
             <p className="pay-fail-msg">
               {result?.message || "Your payment was declined."}<br />
-              <strong>Your cart is safe</strong> — nothing was charged and your items are still here.
+              <strong>Your cart is safe.</strong> Nothing was charged and your items are still here.
             </p>
             <div className="pay-fail-actions">
               <button className="pay-cta" onClick={retry}>Retry payment</button>
@@ -181,6 +182,7 @@ export default function PaymentModal({ cart, onSuccess, onFail, onClose, onOpenC
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -65,7 +65,7 @@
   align-items: stretch;
 }
 
-/* Hero card — guardrail rate */
+/* Hero card - guardrail rate */
 .ov-card.ov-hero {
   flex: 0 0 300px;
   background: var(--color-pure-white);
@@ -598,13 +598,16 @@
   display: flex;
   align-items: stretch;
   min-height: calc(100vh - 56px);
-  background: var(--color-canvas-mist);
+  background: transparent;
+  position: relative;
+  z-index: 2;
 }
 .ad-side {
   width: 228px;
   flex-shrink: 0;
   position: sticky;
   top: 0;
+  z-index: 3;
   align-self: flex-start;
   height: calc(100vh - 56px);
   display: flex;
@@ -736,12 +739,18 @@
 .ad-stat-warn .ad-stat-value { color: #f59e0b; }
 
 /* Cards */
+.ad-main {
+  position: relative;
+  z-index: 3;
+}
 .ad-card {
   background: var(--color-pure-white);
   border: 1px solid var(--color-faint-border);
   border-radius: var(--radius-cards);
   padding: 22px 24px;
   margin-bottom: 16px;
+  position: relative;
+  z-index: 3;
 }
 .ad-card-title { font-size: 15px; font-weight: 600; letter-spacing: -0.031em; margin: 0; }
 .ad-card-sub { font-size: 12px; color: var(--color-muted-gray); letter-spacing: -0.014em; margin: 3px 0 14px; }
@@ -940,6 +949,67 @@
 .ad-person-stats > div { display: flex; flex-direction: column; align-items: center; }
 .ad-person-stats strong { font-size: 20px; letter-spacing: -0.05em; }
 .ad-person-stats span { font-size: 10px; color: var(--color-muted-gray); letter-spacing: -0.014em; text-transform: uppercase; }
+
+/* ═══ Table Pagination Controls ═══ */
+.ad-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 20px;
+  border-top: 1px solid var(--color-faint-border);
+  background: var(--color-pure-white);
+  border-bottom-left-radius: var(--radius-cards);
+  border-bottom-right-radius: var(--radius-cards);
+}
+.ad-page-info {
+  font-size: 12px;
+  color: var(--color-muted-gray);
+  letter-spacing: -0.014em;
+}
+.ad-page-btns {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ad-page-num {
+  font-size: 12px;
+  font-family: var(--font-mono);
+  font-weight: 500;
+  color: var(--color-slate-ink);
+}
+.ad-btn-outline:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  border-color: var(--color-faint-border);
+  color: var(--color-muted-gray);
+}
+
+/* ═══ Live Activity Real-Time Sync Badge ═══ */
+.ad-live-sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  letter-spacing: -0.014em;
+  font-weight: 500;
+  color: var(--color-muted-gray);
+  background: var(--color-canvas-mist);
+  padding: 5px 12px;
+  border-radius: 9999px;
+  border: 1px solid var(--color-faint-border);
+  transition: all 0.2s ease;
+}
+.ad-live-sync-badge.active {
+  color: var(--color-shop-violet);
+  background: var(--violet-halo-soft);
+  border-color: var(--color-violet-wash);
+}
+.ad-live-sync-badge.active .ad-live-dot {
+  background: var(--color-shop-violet);
+  box-shadow: 0 0 0 4px rgba(84, 51, 235, 0.2);
+  animation: adPulse 0.8s infinite alternate;
+}
+
 
 /* Admin responsive */
 @media (max-width: 900px) {

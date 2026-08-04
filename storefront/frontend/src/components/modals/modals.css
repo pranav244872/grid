@@ -2,7 +2,7 @@
 .pay-overlay {
   position: fixed;
   inset: 0;
-  z-index: 100002;
+  z-index: 999999;
   background: rgba(20, 18, 17, 0.45);
   display: flex;
   align-items: center;
@@ -196,12 +196,99 @@
 .dl-close:hover { background: #e7e9ec; }
 .dl-body { padding: 16px 20px 20px; }
 
-/* Primary: the delivery promise as a timeline */
-.dl-promise {
+/* Horizontal Delivery Timeline */
+.dl-timeline-card {
   border: 1px solid #e8eaee;
+  border-radius: var(--radius-cards, 20px);
+  padding: 18px 20px 20px;
+  margin-bottom: 14px;
+  background: var(--color-pure-white, #ffffff);
+}
+
+.dl-timeline-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.dl-truck-icon {
+  width: 40px;
+  height: 40px;
   border-radius: 12px;
-  padding: 14px 16px 16px;
-  margin-bottom: 12px;
+  background: rgba(84, 51, 235, 0.08);
+  color: var(--color-shop-violet, #5433eb);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  flex-shrink: 0;
+}
+
+.dl-timeline {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  position: relative;
+  margin-top: 10px;
+}
+
+.dl-timeline-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  position: relative;
+  z-index: 2;
+  flex: 1;
+}
+
+.dl-node {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  border: 3px solid #ffffff;
+  box-shadow: 0 0 0 1px #cbd5e1;
+  transition: all 0.2s ease;
+}
+
+.dl-timeline-step.done .dl-node,
+.dl-timeline-step.active .dl-node {
+  background: var(--color-shop-violet, #5433eb);
+  box-shadow: 0 0 0 2px rgba(84, 51, 235, 0.3);
+}
+
+.dl-timeline-step.target .dl-node {
+  background: #10b981;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.3);
+}
+
+.dl-node-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink-black, #0f172a);
+  margin-top: 8px;
+  letter-spacing: -0.01em;
+}
+
+.dl-node-sub {
+  font-size: 11px;
+  color: var(--color-muted-gray, #64748b);
+  margin-top: 2px;
+}
+
+.dl-timeline-bar {
+  flex: 1;
+  height: 3px;
+  background: #e2e8f0;
+  margin-top: 6px;
+  position: relative;
+  z-index: 1;
+}
+
+.dl-timeline-bar.active {
+  background: var(--color-shop-violet, #5433eb);
 }
 .dl-promise-head { display: flex; gap: 12px; align-items: center; }
 .dl-promise-icon {
@@ -229,7 +316,7 @@
   line-height: 1.4;
 }
 
-/* The date promise — no fake order steps, just the answer */
+/* The date promise - a single honest answer for delivery date */
 .dl-date {
   margin-top: 14px;
   padding-top: 12px;
@@ -312,7 +399,7 @@
 }
 .dl-empty { color: var(--color-muted-gray); font-size: 13.5px; text-align: center; padding: 20px 0; }
 
-/* ── Removal modal (RC_PRICE gate) — "The Split" ── */
+/* ── Removal modal (RC_PRICE gate) - "The Split" ── */
 .rm-overlay {
   position: fixed;
   inset: 0;

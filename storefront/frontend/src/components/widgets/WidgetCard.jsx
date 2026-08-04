@@ -4,7 +4,6 @@ export const BADGE_MAP = {
   RC_PRICE: { icon: "payments", label: "Zero-Stress EMI Offer" },
   RC_QUALITY: { icon: "verified", label: "Quality Summary & Reviews" },
   RC_COMPARISON: { icon: "compare_arrows", label: "Side-by-Side Comparison" },
-  RC_DELIVERY: { icon: "local_shipping", label: "Delivery Guarantee" },
   RC_LOW_INTENT: { icon: "bookmark", label: "Saved Cart Assistant" },
   RC_GENERIC: { icon: "auto_awesome", label: "CartFlip Offer Assist" },
   RC_PAYMENT_ISSUE: { icon: "credit_score", label: "Payment Assistance" },
@@ -23,7 +22,7 @@ export function Cta({ onClick, children, kind = "primary", busy = false, disable
 /**
  * Interactive intervention card. Every tap is recorded (3-state logging):
  *  - primary CTA → logs a specific action + flips the row to 'interacted'
- *  - ×          → logs 'dismissed' (row stays open — checkout still converts)
+ *  - ×          → logs 'dismissed' (row stays open - checkout still converts)
  * The morph from toast to panel is pure CSS (transform + delayed fade).
  */
 export default function WidgetCard({ cause, headline, body, explanation, shapDrivers, interventionId, onDismiss,

@@ -1,8 +1,9 @@
-/* Product Grid (Home page) */
 .product-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: var(--spacing-24);
+  position: relative;
+  z-index: 2;
 }
 
 .product-card {
@@ -14,6 +15,8 @@
   overflow: hidden;
   transition: all 0.25s ease;
   border: none;
+  position: relative;
+  z-index: 2;
 }
 
 .product-card:hover {
@@ -153,6 +156,7 @@
   padding: var(--spacing-40) var(--spacing-48);
   margin-bottom: var(--spacing-32);
   position: relative;
+  z-index: 2;
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -256,6 +260,8 @@
   flex-wrap: wrap;
   margin-bottom: var(--spacing-32);
   padding-bottom: var(--spacing-4);
+  position: relative;
+  z-index: 2;
 }
 .category-pill {
   display: inline-flex;
@@ -760,6 +766,8 @@
   color: inherit;
   display: block;
   transition: transform 0.2s ease, box-shadow 0.2s ease;
+  position: relative;
+  z-index: 2;
 }
 .sh-card:hover {
   transform: translateY(-4px);

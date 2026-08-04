@@ -121,7 +121,7 @@ export const fmtINR = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");
 
 // Effective cart total derived from the line items, not the server's total.
 // EMI lines are priced at 1-of-3 instalments (emi_price_inr); GST (18%) and
-// delivery (10%) are charged on the CATALOG subtotal — EMI is financing, not a
+// delivery (10%) are charged on the CATALOG subtotal - EMI is financing, not a
 // discount, so it must not shrink the tax base. Defensive mirror of the
 // backend's _cart_payload (incl. the delivery waiver).
 const HALF_UP = 0.5;
@@ -155,7 +155,7 @@ export const cancelChat = () =>
 export const applyEmi = (skuId) =>
   api("/cart/emi", { method: "POST", body: { sku_id: skuId } });
 
-// Resolves to the promise's value but never settles before `ms` has passed —
+// Resolves to the promise's value but never settles before `ms` has passed -
 // keeps blocking loading overlays from flashing when a call is near-instant.
 export const minVisible = (promise, ms = 350) =>
   Promise.all([promise, new Promise((r) => setTimeout(r, ms))]).then(([v]) => v);
@@ -169,7 +169,7 @@ export const removeCartItem = (skuId, skipEval) =>
 export const checkoutCart = (paymentMethod, simulateFailure) =>
   api("/cart/checkout", { method: "POST", body: { payment_method: paymentMethod, simulate_failure: simulateFailure } });
 
-// Claim the "Free delivery — today only" offer: grants the cart-wide waiver,
+// Claim the "Free delivery (today only)" offer: grants the cart-wide waiver,
 // flips the intervention row to 'interacted' (action), and returns the new cart.
 export const waiveDelivery = (interventionId, action = "checkout_now") =>
   api("/cart/waive_delivery", { method: "POST", body: { intervention_id: interventionId ?? null, action } });

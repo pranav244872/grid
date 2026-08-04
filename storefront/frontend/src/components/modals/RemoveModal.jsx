@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { fmtINR, respondToIntervention, applyEmi, waiveDelivery, removeCartItem } from "../../api";
 import { Cta } from "../widgets/WidgetCard";
 
@@ -33,6 +34,7 @@ function useCountUp(target, run) {
    divides into three month chips with a counting monthly figure. The
    free-delivery variant swaps the price-drop reminder for the waiver claim. */
 export default function RemoveModal({ modal, onClose, onResolved }) {
+  const navigate = useNavigate();
   const [busy, setBusy] = useState(null); // "clicked_emi" | "claimed_free_delivery" | "remove"
   const primaryRef = useRef(null);
   const isEmi = modal.tier === "emi";
@@ -52,7 +54,7 @@ export default function RemoveModal({ modal, onClose, onResolved }) {
     try {
       await respondToIntervention(modal.intervention_id, "ignore", "removed_anyway",
         { sku_id: modal.sku_id });
-    } catch (e) { /* row stays open — sweep resolves */ }
+    } catch (e) { /* row stays open - sweep resolves */ }
     await removeCartItem(modal.sku_id, true).catch(() => {});
     onResolved();
     onClose();
@@ -70,8 +72,11 @@ export default function RemoveModal({ modal, onClose, onResolved }) {
     onClose();
   };
 
-  const doEmi = () => resolveKeep("clicked_emi", () => applyEmi(modal.sku_id));
-  // The waiver claim flips the row itself (action = claimed_free_delivery) —
+  const doEmi = async () => {
+    await resolveKeep("clicked_emi", () => applyEmi(modal.sku_id));
+    navigate("/cart");
+  };
+  // The waiver claim flips the row itself (action = claimed_free_delivery) -
   // respondToIntervention below would double-log, so the claim call carries
   // the interact and resolveKeep only handles the keep-path.
   const doWaive = async () => {
@@ -148,7 +153,7 @@ export default function RemoveModal({ modal, onClose, onResolved }) {
           {isEmi ? (
             <Cta onClick={doEmi} busy={busy === "clicked_emi"} ref={primaryRef}>Apply EMI</Cta>
           ) : (
-            <Cta onClick={doWaive} busy={busy === "claimed_free_delivery"} ref={primaryRef}>Keep it — get free delivery</Cta>
+            <Cta onClick={doWaive} busy={busy === "claimed_free_delivery"} ref={primaryRef}>Keep it and get free delivery</Cta>
           )}
           <Cta kind="secondary" onClick={resolveRemove} disabled={!!busy}>Remove anyway</Cta>
         </div>

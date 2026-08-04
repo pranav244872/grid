@@ -3,17 +3,35 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../../api";
 
 const EV_META = {
-  add_to_cart:      { chip: "ad-ev-add_to_cart", label: "Added to cart", icon: "+" },
-  remove_from_cart: { chip: "ad-ev-remove_from_cart", label: "Removed from cart", icon: "−" },
-  view_product:     { chip: "ad-ev-view_product", label: "Viewed product", icon: "👁" },
-  search:           { chip: "ad-ev-search", label: "Searched", icon: "🔎" },
-  heartbeat:        { chip: "ad-ev-heartbeat", label: "Dwell heartbeat", icon: "💓" },
-  heartbeat_dwell:  { chip: "ad-ev-heartbeat_dwell", label: "Dwelling — fired evaluation", icon: "🎯" },
-  checkout:         { chip: "ad-ev-checkout", label: "Checked out", icon: "✓" },
-  login:            { chip: "ad-ev-login", label: "Session started", icon: "▶" },
+  add_to_cart:          { chip: "ad-ev-add_to_cart", label: "Added to cart", icon: "+" },
+  remove_from_cart:     { chip: "ad-ev-remove_from_cart", label: "Removed from cart", icon: "−" },
+  product_detail_view:  { chip: "ad-ev-product_detail_view", label: "Viewed product detail", icon: "👁" },
+  view_offers:          { chip: "ad-ev-view_offers", label: "Viewed offers", icon: "🏷" },
+  view_product:         { chip: "ad-ev-view_product", label: "Viewed product", icon: "👁" },
+  search:               { chip: "ad-ev-search", label: "Searched", icon: "🔎" },
+  heartbeat:            { chip: "ad-ev-heartbeat", label: "Dwell heartbeat", icon: "💓" },
+  heartbeat_dwell:      { chip: "ad-ev-heartbeat_dwell", label: "Dwelling (fired evaluation)", icon: "🎯" },
+  checkout:             { chip: "ad-ev-checkout", label: "Checked out", icon: "✓" },
+  login:                { chip: "ad-ev-login", label: "Session started", icon: "▶" },
 };
 
 const HEARTBEAT_EVENTS = new Set(["heartbeat", "heartbeat_dwell"]);
+
+function fmtIST(value) {
+  if (value == null || value === "") return value;
+  let d;
+  if (typeof value === "number") {
+    d = new Date(value);
+  } else {
+    d = new Date(String(value).replace(" ", "T") + "Z");
+  }
+  if (isNaN(d)) return value;
+  return d.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit",
+    second: "2-digit", hour12: false,
+  });
+}
 
 function respChip(r) {
   const map = {
@@ -125,10 +143,10 @@ export default function SessionDetail() {
                 <span className={`ad-tl-dot ${m.chip}`}>{m.icon}</span>
                 <div className="ad-tl-body">
                   <strong>{m.label}</strong>
-                  {ev.sku_id && <span className="mono ad-tl-extra">{ev.sku_id}</span>}
+                  {ev.sku_id && <> <span className="mono ad-tl-extra">{ev.sku_id}</span></>}
                   {ev.query && <span className="ad-tl-extra">“{ev.query}”</span>}
                 </div>
-                <time className="ad-tl-time">{new Date(ev.ts_epoch_ms).toLocaleTimeString()}</time>
+                <time className="ad-tl-time">{fmtIST(ev.ts_epoch_ms)}</time>
               </li>
             );
           })}
@@ -142,21 +160,21 @@ export default function SessionDetail() {
         <div className="ad-table-wrap">
           <table className="ad-table">
             <thead>
-              <tr><th>#</th><th>Time</th><th>Trigger</th><th>At risk</th><th>Risk</th><th>Cause</th><th>Confidence</th><th>Guardrail</th></tr>
+              <tr><th></th><th>Time</th><th>Trigger</th><th>At risk</th><th>Model A risk</th><th>Cause</th><th>Classifier conf.</th><th>Guardrail</th></tr>
             </thead>
             <tbody>
               {data.evaluations.length === 0 && (
-                <tr><td colSpan={8} className="ad-empty">Not evaluated yet — waits for a decisive moment (remove / comparison / dwell beat / window close).</td></tr>
+                <tr><td colSpan={8} className="ad-empty">Not evaluated yet. Waits for a decisive moment (remove, comparison, dwell beat, window close).</td></tr>
               )}
               {data.evaluations.map((e) => (
                 <tr key={e.id}>
-                  <td className="ad-td-mute">#{e.id}</td>
-                  <td className="ad-td-time">{e.ts}</td>
+                  <td className="ad-td-mute">{e.id}</td>
+                  <td className="ad-td-time">{fmtIST(e.ts)}</td>
                   <td><span className="ad-chip">{e.trigger_event}</span></td>
                   <td>{e.at_risk ? <span className="ad-chip ad-chip-warn">yes</span> : <span className="ad-chip">no</span>}</td>
-                  <td>{e.risk_score != null ? e.risk_score.toFixed(2) : "—"}</td>
-                  <td>{e.root_cause_id || "—"}</td>
-                  <td>{e.confidence != null ? e.confidence.toFixed(2) : "—"}</td>
+                  <td>{e.risk_score != null ? e.risk_score.toFixed(2) : "N/A"}</td>
+                  <td>{e.root_cause_id || "N/A"}</td>
+                  <td>{e.confidence != null ? e.confidence.toFixed(2) : "N/A"}</td>
                   <td>{e.guardrail_applied ? "✓" : ""}</td>
                 </tr>
               ))}
@@ -170,15 +188,15 @@ export default function SessionDetail() {
         <h2 className="ad-card-title">What we showed the shopper</h2>
         <p className="ad-card-sub">Intervention popups & how the shopper responded</p>
         {data.interventions.length === 0 && (
-          <p className="ad-empty">Nothing shown — the engine stayed quiet (organic or frozen).</p>
+          <p className="ad-empty">Nothing shown. The engine stayed quiet (organic or frozen).</p>
         )}
         {data.interventions.map((iv) => (
           <article className="ad-iv" key={iv.id}>
             <header className="ad-iv-head">
               <span className="ad-chip ad-chip-violet">{iv.root_cause_id}</span>
               <span className={`ad-chip ${respChip(iv.user_response).replace("ad-rp ", "") || ""}`}>{iv.user_response || "pending"}</span>
-              <span className="ad-chip">{iv.llm_used ? `copy: gemini (${iv.llm_latency_ms}ms)` : "copy: static"}</span>
-              {iv.ts && <time className="ad-tl-time">{iv.ts}</time>}
+              <span className="ad-chip">{iv.llm_used ? `copy: gemini (${iv.llm_latency_ms}ms)` : "copy: template"}</span>
+              {iv.ts && <time className="ad-tl-time">{fmtIST(iv.ts)}</time>}
             </header>
             <h3 className="ad-iv-headline">{iv.headline}</h3>
             <p className="ad-iv-body">{iv.body}</p>

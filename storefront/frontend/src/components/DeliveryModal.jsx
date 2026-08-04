@@ -50,21 +50,35 @@ export default function DeliveryModal({ sku, title, onClose }) {
 
         {!loading && d && (
           <div className="dl-body">
-            {/* ── Primary: the delivery promise, as a timeline ── */}
-            <div className="dl-promise">
-              <div className="dl-promise-head">
-                <span className="icon dl-promise-icon">local_shipping</span>
+            {/* ── Primary Hero: Horizontal Delivery Timeline ── */}
+            <div className="dl-timeline-card">
+              <div className="dl-timeline-head">
+                <span className="icon dl-truck-icon">local_shipping</span>
                 <div>
                   <div className="dl-promise-title">{d.shipping_timeline}</div>
                   <div className="dl-promise-sub">
-                    {d.seller.delivery_partner} · {d.seller.on_time_rate}% of {d.seller.shop} orders arrive on time
+                    Fulfilled by {d.seller.delivery_partner} · {d.seller.on_time_rate}% on-time delivery rate
                   </div>
                 </div>
               </div>
-              <div className="dl-date">
-                <div className="dl-date-main">Delivered by <span className="dl-date-strong">{eta}</span></div>
-                <div className="dl-date-sub">
-                  Arrives within {d.eta_days} day{d.eta_days === 1 ? "" : "s"} of your order
+
+              <div className="dl-timeline">
+                <div className="dl-timeline-step done">
+                  <div className="dl-node" />
+                  <div className="dl-node-label">Order Placed</div>
+                  <div className="dl-node-sub">Today</div>
+                </div>
+                <div className="dl-timeline-bar active" />
+                <div className="dl-timeline-step active">
+                  <div className="dl-node" />
+                  <div className="dl-node-label">Dispatch</div>
+                  <div className="dl-node-sub">{d.dispatch_timeline || "Within 24h"}</div>
+                </div>
+                <div className="dl-timeline-bar" />
+                <div className="dl-timeline-step target">
+                  <div className="dl-node" />
+                  <div className="dl-node-label">Est. Delivery</div>
+                  <div className="dl-node-sub">{eta}</div>
                 </div>
               </div>
             </div>

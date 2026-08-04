@@ -20,8 +20,8 @@
 
 .chat-modal-box {
   position: relative;
-  width: min(1040px, 86vw);
-  height: min(720px, 86vh);
+  width: min(1280px, 94vw);
+  height: min(900px, 92vh);
   background: #ffffff;
   border-radius: 32px;
   border: 1px solid var(--color-faint-border);
@@ -95,7 +95,7 @@
   min-width: 0;
 }
 
-/* Product thumbnail — same treatment as PDP thumbnails, not a sparkle badge */
+/* Product thumbnail - same treatment as PDP thumbnails, not a sparkle badge */
 .chat-header-thumb {
   width: 44px;
   height: 44px;
@@ -193,6 +193,30 @@
   max-width: 92%;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.03);
   letter-spacing: -0.015em;
+}
+
+.chat-error-bubble {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
+.chat-retry {
+  display: block;
+  margin-top: 10px;
+  padding: 7px 14px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--color-shop-violet, #5433eb);
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.chat-retry:hover {
+  filter: brightness(1.08);
 }
 
 /* Markdown Tables & Headings inside Chat AI Bubbles */
@@ -395,7 +419,7 @@
   box-shadow: 0 0 0 4px rgba(84, 51, 235, 0.15);
 }
 
-/* Send button — the site's primary action treatment (same as Add to Cart):
+/* Send button - the site's primary action treatment (same as Add to Cart):
    solid violet, matching radius. Icon-only: the send affordance needs no label. */
 .chat-send {
   border: none;

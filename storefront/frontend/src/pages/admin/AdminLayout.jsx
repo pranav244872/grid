@@ -29,10 +29,8 @@ export default function AdminLayout() {
     <div className="ad-wrap">
       <aside className="ad-side">
         <div className="ad-side-brand">
-          <span className="icon admin-title-icon">psychology</span>
           <div>
-            <strong>Mission Control</strong>
-            <div className="ad-side-sub">Decision orchestrator</div>
+            <strong>CartFlip Admin</strong>
           </div>
         </div>
         <nav className="ad-side-nav">

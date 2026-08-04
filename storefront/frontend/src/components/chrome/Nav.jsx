@@ -51,11 +51,7 @@ export default function Nav() {
             {count > 0 && <span className="cart-badge">{count}</span>}
           </Link>
         )}
-        {u && u.role === "admin" && (
-          <span className="nav-icon-btn active" title="Admin Console">
-            <span className="icon">admin_panel_settings</span>
-          </span>
-        )}
+
         {u && !isLoginPage && (
           <div className="user-profile-badge" title={u.username}>
             <span className="user-greeting">Hi, {firstName}</span>

@@ -12,7 +12,7 @@ export default function NudgeWidget({ interventionId, onDismiss, onInteract, hea
       footer={
         <>
           {saved ? (
-            <span className="widget-done">✓ Cart saved — it stays across visits and device restarts</span>
+            <span className="widget-done">✓ Cart saved. It stays across visits and device restarts</span>
           ) : (
             <Cta onClick={() => {
               setBusy(true);

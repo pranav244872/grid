@@ -1,6 +1,6 @@
 import { useSession } from "./SessionState";
 import {
-  EmiWidget, FreeDeliveryWidget, ComparisonWidget, DeliveryWidget, ReviewWidget, NudgeWidget,
+  EmiWidget, FreeDeliveryWidget, ComparisonWidget, ReviewWidget, NudgeWidget,
   GenericWidget, PaymentWidget,
 } from "./widgets";
 
@@ -19,13 +19,13 @@ function widgetFor(t, ctx) {
     onOpenDelivery: ctx.onOpenDelivery,
     onRetry: ctx.onRetryPayment,
   };
-  // Guardrail state always renders the soft nudge — never the cause widget.
+  // Guardrail state always renders the soft nudge - never the cause widget.
   // (Previously a low-confidence RC_PRICE row showed guardrail copy under the
-  // "Zero-Stress EMI Offer" badge — a badge/copy mismatch.)
+  // "Zero-Stress EMI Offer" badge - a badge/copy mismatch.)
   if (t.state === "guardrail_default") return <NudgeWidget {...props} />;
   switch (t.root_cause_id) {
     case "RC_PRICE":
-      // Two distinct widgets — the offer matrix decides which one:
+      // Two distinct widgets - the offer matrix decides which one:
       // free_delivery (multi-item / non-EMI / already-waived) vs emi (single
       // eligible item). Never the same component for both.
       if (t.offer_type === "free_delivery") {
@@ -44,8 +44,6 @@ function widgetFor(t, ctx) {
     }
     case "RC_QUALITY":
       return <ReviewWidget reviewSummary={ctx.product?.review_summary} {...props} />;
-    case "RC_DELIVERY":
-      return <DeliveryWidget {...props} />;
     case "RC_LOW_INTENT":
       return <NudgeWidget {...props} />;
     case "RC_PAYMENT_ISSUE":
@@ -59,7 +57,7 @@ function widgetFor(t, ctx) {
 export default function InterventionPanel({ cart, product, onOpenChat, onOpenDelivery, onRetryPayment }) {
   const { state, toasts, dismiss, interact } = useSession();
 
-  // Compose bar only when the stack is empty and ML is actively evaluating —
+  // Compose bar only when the stack is empty and ML is actively evaluating -
   // avoids layout thrashing while a toast is already visible mid-scroll.
   const showComposing = state?.state === "evaluating" && toasts.length === 0;
   const nothing = !showComposing && toasts.length === 0;

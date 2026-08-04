@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api";
+import { formatDateTime } from "../../utils/format";
 
 /* Small reusable bits */
 
@@ -36,19 +37,24 @@ function CauseBars({ breakdown }) {
 export default function Overview() {
   const [ov, setOv] = useState(null);
   const [feed, setFeed] = useState([]);
+  const [isUpdating, setIsUpdating] = useState(false);
 
   useEffect(() => {
     let alive = true;
     const load = async () => {
       try {
+        setIsUpdating(true);
         const [o, f] = await Promise.all([
           api("/admin/overview"),
-          api("/admin/live_feed?limit=18"),
+          api("/admin/live_feed?limit=20"),
         ]);
         if (!alive) return;
         setOv(o);
         setFeed(f.events || []);
-      } catch { /* keep old data */ }
+        setTimeout(() => { if (alive) setIsUpdating(false); }, 700);
+      } catch {
+        if (alive) setIsUpdating(false);
+      }
     };
     load();
     const t = setInterval(load, 3000);
@@ -78,7 +84,8 @@ export default function Overview() {
         <StatCard label="Evaluations" value={ov?.total_evaluations} sub="ML decisions made" />
         <StatCard label="At-risk sessions" value={ov?.at_risk_count} tone={ov?.at_risk_count > 0 ? "warn" : ""} sub="flagged by Model A" />
         <StatCard label="Interventions shown" value={ov?.interventions_shown} sub="popups delivered" />
-        <StatCard label="Engagement (CTR)" value={ov?.click_through_rate} tone="good" sub="interacted + converted" />
+        <StatCard label="Engagement (CTR)" value={ov?.click_through_rate} tone="good" sub="CTA clicks / shown" />
+        <StatCard label="Conversion rate" value={ov?.conversion_rate ?? "—"} tone={ov?.conversion_rate != null && parseFloat(ov.conversion_rate) > 0 ? "good" : ""} sub="checkouts / shown" />
         <StatCard label="Guardrail rate" value={ov ? `${ov.guardrail_rate}%` : "—"} sub="low-confidence nudges" />
         <StatCard label="AI explanations"
           value={ov ? ov.llm_calls : undefined}
@@ -138,9 +145,19 @@ export default function Overview() {
         </section>
       )}
 
+      {/* Live Activity Stream (Clean Admin Card Palette + Real-time Sync Indicator) */}
       <section className="ad-card">
-        <h2 className="ad-card-title">Live activity</h2>
-        <p className="ad-card-sub">Raw clicks, views & cart events as they happen</p>
+        <div className="ad-card-head-row">
+          <div>
+            <h2 className="ad-card-title">Live activity</h2>
+            <p className="ad-card-sub">Raw clicks, views & cart events · newest activity first</p>
+          </div>
+          <span className={`ad-live-sync-badge ${isUpdating ? "active" : ""}`}>
+            <span className="ad-live-dot" />
+            <span>{isUpdating ? "Updating real-time…" : "Live streaming"}</span>
+          </span>
+        </div>
+
         <div className="ad-table-wrap">
           <table className="ad-table">
             <thead>
@@ -151,9 +168,9 @@ export default function Overview() {
                 <tr><td colSpan={6} className="ad-empty">Waiting for activity…</td></tr>
               )}
               {feed.map((e, i) => (
-                <tr key={i}>
-                  <td className="ad-td-time">{new Date(e.ts_epoch_ms).toLocaleTimeString()}</td>
-                  <td className="ad-td-strong">{e.username}</td>
+                <tr key={e.id || i}>
+                  <td className="ad-td-time">{formatDateTime(e.ts_epoch_ms)}</td>
+                  <td className="ad-td-strong">{e.username || "guest"}</td>
                   <td>
                     <Link className="ad-link mono" to={`/admin/session/${e.session_id}?from=%2Fadmin`}>
                       {e.session_id.slice(0, 14)}…

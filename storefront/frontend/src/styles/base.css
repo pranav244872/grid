@@ -79,7 +79,7 @@ html, body {
   min-height: 100vh;
   background: transparent;
   position: relative;
-  z-index: 2;
+  z-index: 0;
 }
 
 body {
@@ -111,7 +111,7 @@ body {
   font-feature-settings: "kern" 1;
 }
 
-/* Atmospheric canvas — floating light bubble orbs & ambient side depth */
+/* Atmospheric canvas - floating light bubble orbs & ambient side depth */
 body::before {
   content: "";
   position: fixed;
@@ -128,7 +128,7 @@ body::before {
   animation: floatOrbs 24s ease-in-out infinite alternate;
 }
 
-/* ═══ Soft Atmospheric Ambient Light Orbs (z-index 1 above body background) ═══ */
+/* ═══ Soft Atmospheric Ambient Light Orbs (Layer 1: floating behind all cards and content) ═══ */
 .ambient-orb-layer {
   position: fixed;
   inset: 0;
@@ -140,35 +140,44 @@ body::before {
 .ambient-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(48px);
-  opacity: 0.55;
+  filter: blur(40px);
+  opacity: 0.85;
 }
 
 .orb-1 {
-  width: 480px;
-  height: 480px;
-  background: radial-gradient(circle, rgba(99, 102, 241, 0.40) 0%, rgba(84, 51, 235, 0.18) 60%, transparent 80%);
-  top: 5%;
-  left: 3%;
+  width: 580px;
+  height: 580px;
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.55) 0%, rgba(84, 51, 235, 0.28) 60%, transparent 80%);
+  top: 120px;
+  left: 2%;
   animation: orbFloat1 24s ease-in-out infinite alternate;
 }
 
 .orb-2 {
-  width: 520px;
-  height: 520px;
-  background: radial-gradient(circle, rgba(244, 63, 94, 0.32) 0%, rgba(236, 72, 153, 0.12) 60%, transparent 80%);
-  top: 15%;
-  right: 4%;
+  width: 620px;
+  height: 620px;
+  background: radial-gradient(circle, rgba(244, 63, 94, 0.45) 0%, rgba(236, 72, 153, 0.22) 60%, transparent 80%);
+  top: 380px;
+  right: 2%;
   animation: orbFloat2 28s ease-in-out infinite alternate;
 }
 
 .orb-3 {
-  width: 440px;
-  height: 440px;
-  background: radial-gradient(circle, rgba(168, 85, 247, 0.35) 0%, rgba(84, 51, 235, 0.15) 60%, transparent 80%);
-  top: 55%;
-  left: 12%;
+  width: 540px;
+  height: 540px;
+  background: radial-gradient(circle, rgba(168, 85, 247, 0.48) 0%, rgba(84, 51, 235, 0.25) 60%, transparent 80%);
+  top: 850px;
+  left: 5%;
   animation: orbFloat3 22s ease-in-out infinite alternate;
+}
+
+.orb-4 {
+  width: 500px;
+  height: 500px;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.40) 0%, rgba(99, 102, 241, 0.20) 60%, transparent 80%);
+  top: 1400px;
+  right: 5%;
+  animation: orbFloat1 26s ease-in-out infinite alternate;
 }
 
 @keyframes orbFloat1 {
@@ -307,6 +316,20 @@ input:focus-visible, select:focus-visible, button:focus-visible {
   max-width: var(--page-max-width);
   margin: 0 auto;
   padding: var(--spacing-32) var(--spacing-24);
+  position: relative;
+  z-index: 2;
+  background: transparent;
+}
+
+.sh-home, .sh-main, .sh-band, .sh-grid, .sh-sort, .sh-pills, .ad-wrap {
+  position: relative;
+  z-index: 2;
+  background: transparent;
+}
+
+.sh-card, .sh-hero, .sh-deal-card, .product-card, .ad-card, .ad-side, .nav, .site-footer {
+  position: relative;
+  z-index: 3;
 }
 
 

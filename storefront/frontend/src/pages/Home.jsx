@@ -9,9 +9,9 @@ const CATEGORY_ICONS = {
   "Smartwatches & Wearables": "watch",
   "Home Electronics & TVs": "tv",
   "Fashion & Sneakers": "apparel",
-  "Cameras & Gaming": "sports_esports",
+  "Cameras": "photo_camera",
+  "Gaming Consoles": "sports_esports",
   "Home & Kitchen Appliances": "kitchen",
-  "Books & Stationery": "menu_book",
   "Sports & Fitness": "fitness_center",
 };
 
@@ -118,7 +118,7 @@ function HeroSection({ floatItems, totalCount }) {
         </Link>
       ))}
       <h1 className="sh-wordmark">CartFlip<span className="sh-dot">.</span></h1>
-      <p className="sh-hero-sub">Every cart, decoded in real time. Browse like a showroom — decide with data.</p>
+      <p className="sh-hero-sub">Every cart, decoded in real time. Browse like a showroom. Decide with data.</p>
       <form className="sh-search" onSubmit={submit} role="search">
         <input
           value={q2}
@@ -188,22 +188,27 @@ const CATEGORY_FALLBACKS = {
   "Smartwatches & Wearables": "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop",
   "Home Electronics & TVs": "https://images.unsplash.com/photo-1593784991095-a205069470b6?w=600&auto=format&fit=crop",
   "Fashion & Sneakers": "https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=600&auto=format&fit=crop",
-  "Cameras & Gaming": "https://images.unsplash.com/photo-1606813907291-d86efa9b94db?w=600&auto=format&fit=crop",
+  "Cameras": "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=600&auto=format&fit=crop",
+  "Gaming Consoles": "https://images.unsplash.com/photo-1606813907291-d86efa9b94db?w=600&auto=format&fit=crop",
   "Home & Kitchen Appliances": "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?w=600&auto=format&fit=crop",
-  "Books & Stationery": "https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=600&auto=format&fit=crop",
   "Sports & Fitness": "https://images.unsplash.com/photo-1517838277536-f5f99be501cd?w=600&auto=format&fit=crop"
 };
 
 function CardImage({ p }) {
-  const localSrc = `/product_images/${p.sku_id}/1.jpg`;
+  const primaryImg = (p.images && p.images.length > 0) ? p.images[0] : `/static/product_images/${p.sku_id}/1.jpg`;
   const fallback = CATEGORY_FALLBACKS[p.category] || "https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?w=600&auto=format&fit=crop";
-  const [src, setSrc] = useState(localSrc);
+  const [src, setSrc] = useState(primaryImg);
   const [failed, setFailed] = useState(false);
 
+  useEffect(() => {
+    const nextImg = (p.images && p.images.length > 0) ? p.images[0] : `/static/product_images/${p.sku_id}/1.jpg`;
+    setSrc(nextImg);
+  }, [p.sku_id, p.images]);
+
   const handleError = () => {
-    if (src === localSrc) {
-      setSrc(p.image_url || fallback);
-    } else if (src === p.image_url) {
+    if (src !== p.image_url && p.image_url) {
+      setSrc(p.image_url);
+    } else if (src !== fallback) {
       setSrc(fallback);
     } else {
       setFailed(true);
@@ -406,6 +411,15 @@ export default function Home() {
               </p>
             )}
           </>
+        ) : sort !== "featured" ? (
+          <>
+            <SortBar sort={sort} onChange={setSort} label="Sorted catalogue" count={sorted.length}
+              categories={categories} category={category} onCategoryChange={onCategorySelect} />
+            <div style={{ marginTop: 24, marginBottom: 48 }}>
+              {grid(sorted)}
+            </div>
+            <TrustRow />
+          </>
         ) : (
           <>
             <SortBar sort={sort} onChange={setSort} label="Sort catalogue" count={sorted.length}
@@ -429,6 +443,10 @@ export default function Home() {
                 {grid(b.items.slice(0, 4))}
               </Band>
             ))}
+
+            <Band id="all-products" title="All Products" subtitle={`Showing all ${sorted.length} items`}>
+              {grid(sorted)}
+            </Band>
 
             <TrustRow />
           </>
