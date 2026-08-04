@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#5433eb"/>
+  <text x="32" y="31" font-family="Outfit, Arial, sans-serif" font-size="15" font-weight="700" fill="#ffffff" text-anchor="middle" dominant-baseline="middle" letter-spacing="0.5">Cart</text>
+  <text x="32" y="47" font-family="Outfit, Arial, sans-serif" font-size="15" font-weight="700" fill="#c4b5fd" text-anchor="middle" dominant-baseline="middle" letter-spacing="0.5">Flip</text>
+</svg>
