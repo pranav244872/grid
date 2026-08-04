@@ -99,7 +99,7 @@ export default function PaymentModal({ cart, onSuccess, onFail, onClose, onOpenC
     onClose();
   };
 
-  return (
+  return createPortal(
     <div className="pay-overlay" role="dialog" aria-label="Payment">
       <div className="pay-modal">
         {phase === "pick" && (
