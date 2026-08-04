@@ -903,3 +903,7 @@
   .sh-sort-count { margin-left: 0; }
 }
 
+
+/* Landing page stays clean: no floating bubble orbs, no dotted ambient backdrop */
+body:has(.sh-home) .ambient-orb-layer { display: none; }
+body:has(.sh-home)::before { display: none; }
