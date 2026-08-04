@@ -678,9 +678,10 @@ def _evaluate_locked(session_id: str, trigger: str, user_id: int,
         # Single-intervention guarantee, enforced at WRITE time too: if another
         # eval landed a verdict while this one was in flight, the epoch is
         # closed - this verdict loses the race and is dropped. The window-close
-        # eval is exempt: it closed the epoch at entry (its own final verdict)
-        # and is the only eval that can reach this point with the epoch closed.
-        if not is_close_trigger and _epoch_has_intervention(conn, session_id, epoch):
+        # eval may reach this point with the epoch flagged closed (it closes at
+        # entry), but it must still respect an intervention that already landed:
+        # the epoch's single verdict is final either way.
+        if _epoch_has_intervention(conn, session_id, epoch):
             logger.info("[%s] eval raced a delivered epoch - verdict dropped (trigger=%s)",
                         session_id[:12], trigger)
             _sweep_ignored(conn)
