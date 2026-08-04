@@ -104,11 +104,16 @@ Rules:
 
 def explain_admin_prompt(session: dict) -> str:
     """Analyst narrative prompt grounded in the STORED trail row (risk,
-    confidence, SHAP drivers, engineered features) - never recomputed here."""
+    confidence, SHAP drivers, engineered features, raw event trail, products,
+    assist shown) - never recomputed here.
+
+    Gemini receives the internal policy context so it can reason about why the
+    assist fired, but is strictly forbidden from quoting rule internals in its
+    answer: the narrative is a merchant-facing artifact."""
     proba = session.get("abandonment_probability_raw")
     proba_txt = f"{float(proba):.3f}" if proba is not None else "n/a"
     threshold = session.get("decision_threshold")
-    threshold_txt = f" (threshold {threshold})" if threshold else ""
+    threshold_txt = f"{threshold}" if threshold else "n/a"
     cause_id = session.get("root_cause_id", "RC_GENERIC")
     cause_label = POLICY_TABLE.get(cause_id, {}).get("label", "General Hesitation")
     conf_raw = session.get("confidence_score_raw")
@@ -116,18 +121,57 @@ def explain_admin_prompt(session: dict) -> str:
     top_shap = session.get("shap_drivers") or "N/A"
     x = session  # the session dict IS the engineered feature vector
 
-    return f"""You are an analytics engine writing a brief, analyst-facing note for a merchant ops dashboard.
+    trail = session.get("event_trail") or []
+    trail_lines = "\n".join(
+        f"- {t.get('event_type')}"
+        + (f" SKU {t.get('sku_id')}" if t.get("sku_id") else "")
+        + (f" query \"{t.get('query')}\"" if t.get("query") else "")
+        + f" at {t.get('ts_epoch_ms')}"
+        for t in trail
+    ) or "- (no events logged)"
+    products = session.get("products") or []
+    prod_lines = "\n".join(
+        f"- {p.get('sku_id')}: {p.get('title')} | {p.get('brand')} | "
+        f"INR {p.get('price_inr')} | rating {p.get('rating')}/5"
+        for p in products
+    ) or "n/a"
+    iv = session.get("intervention") or {}
+    iv_block = (f"- Assist shown to the shopper: \"{iv.get('headline')}\" - "
+                f"{iv.get('body')}") if iv.get("headline") else "- (no assist shown)"
 
-Explain in 2-3 plain sentences why this shopping session was flagged for cart-abandonment risk.
-Tone: factual, business-analytics. No marketing fluff. Write like you're briefing a data-literate ops analyst.
+    return f"""You are a senior analytics analyst at an e-commerce company, writing an internal ops briefing for the merchant who runs the storefront.
 
-Data:
-- Risk probability (Model A): {proba_txt}{threshold_txt}
-- Likely cause (Model B): {cause_id}, "{cause_label}", confidence {conf_txt}
+Explain WHY this shopping session was flagged for cart-abandonment risk, what specifically caused the trigger, and what it means. Be as detailed as the data allows.
+
+=== INTERNAL CONTEXT (for your reasoning only. NEVER quote any of this verbatim) ===
+- Policy/rule that fired: {cause_id} ("{cause_label}"), Model B classification confidence {conf_txt}
+- At-risk threshold: {threshold_txt}; this session's risk probability: {proba_txt}
 - SHAP top drivers: {top_shap}
-- Engineered features: active dwell={x.get('session_duration_sec','?')}s, removes={x.get('remove_from_cart_count', 0)}, detail views={x.get('detail_views', 0)}, unique SKUs={x.get('unique_skus_viewed', 0)}, searches={x.get('search_count', 0)}, has removal={x.get('has_removal', 0)}, multi-SKU flag={x.get('multi_sku', 0)}, price band hi/lo={x.get('is_high_price', 0)}/{x.get('is_low_price', 0)}
+- Engineered features: active dwell={x.get('session_duration_sec', '?')}s, removes={x.get('remove_from_cart_count', 0)}, detail views={x.get('detail_views', 0)}, unique SKUs={x.get('unique_skus_viewed', 0)}, searches={x.get('search_count', 0)}, price band hi/lo={x.get('is_high_price', 0)}/{x.get('is_low_price', 0)}, adds={session.get('add_to_cart_count', 0)}
 
-Do not quote these field names literally; narrate the story. For example: 'The session was removed 1 item mid-window, a hard price-friction signal; combined with a top-quartile price product, Model A scored it 0.94 → price sensitivity was the dominant factor.'"""
+=== SHOPPER ACTIVITY LOG (chronological, oldest first) ===
+{trail_lines}
+
+=== PRODUCTS THE SHOPPER ENGAGED WITH ===
+{prod_lines}
+
+=== WHAT WAS SHOWN TO THE SHOPPER ===
+{iv_block}
+
+=== STRICT OUTPUT RULES ===
+1. NEVER reveal internals: do not mention rule IDs (like RC_PRICE), the threshold value, SHAP driver field names, engineered feature names, or any policy/taxonomy mechanics. Describe causes in plain merchant language instead: "price sensitivity", "comparison shopping", "quality uncertainty", "delivery concern", "low intent browsing", "general hesitation".
+2. Ground every claim in the activity log, the products list, or the numbers above. NEVER invent events, products, prices, ratings, or numbers that are not listed.
+3. If the log shows an add_to_cart, mention it explicitly, e.g. "the shopper added <product> to the cart". If they only viewed without acting, say exactly that. Be precise about what the shopper actually did and when.
+4. Answer in markdown with this exact structure:
+   ## Summary
+   (2-3 sentences: what the shopper did overall, what the risk assessment concluded, and what was shown to them)
+   ## Why this was flagged
+   (the specific signals from the activity log and context that drove the risk decision, and the likely cause in merchant language)
+   ## Evidence
+   (3-6 bullet points, each grounded in the activity log only)
+   ## What this means
+   (what the merchant can infer and one concrete recommended next step)
+5. ~180-250 words. Plain, factual, business-analytics tone. No XML, no tags, no "FollowUp", no em dashes (use colons or periods instead)."""
 
 
 def _short_title(title: str, max_words: int = 4) -> str:

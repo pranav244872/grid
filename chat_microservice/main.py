@@ -6,12 +6,14 @@ Endpoints (wire-compatible with the old ai_microservice routes):
   POST /api/chat          grounded storefront assistant turn
   POST /api/explain_admin analyst narrative for the admin panel
 
-Deterministic fallbacks: when Gemini is unavailable, /api/chat returns
+Gemini-down behaviour: when Gemini is unavailable, /api/chat returns
 {"reply": None, "source": "unavailable"} (storefront falls back to static
-answers) and /api/explain_admin returns the deterministic analyst note.
+answers) and /api/explain_admin returns {"explanation": "",
+"source": "gemini_down"} so the admin UI never shows a fabricated note.
 """
 
 import os
+import re
 import sys
 
 from fastapi import FastAPI, HTTPException
@@ -22,7 +24,6 @@ BASE_DIR = os.path.dirname(__file__)
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
-from deterministic import admin_explanation  # noqa: E402
 from llm_client import GeminiClient  # noqa: E402
 from prompts import chat_prompt, explain_admin_prompt  # noqa: E402
 
@@ -31,6 +32,12 @@ app = FastAPI(
     description="All LLM features: assistant chat + analyst explainability. Pure inference services on :8000 never touch Gemini.",
     version="1.0.0",
 )
+
+
+def _strip_xml_tags(text: str) -> str:
+    """Belt-and-braces: drop stray angle-bracket XML/HTML the model might
+    emit (e.g. legacy FollowUp-style tags) before the text reaches the UI."""
+    return re.sub(r"<[^>]{1,120}>", "", text)
 
 app.add_middleware(
     CORSMiddleware,
@@ -90,27 +97,22 @@ def chat(req: ChatRequest):
 @app.post("/api/explain_admin")
 def explain_admin(req: AdminExplainRequest):
     """On-demand Gemini analyst explanation of a previously evaluated session.
-    Grounded in the stored trail row (risk/conf/SHAP/features) - never a model
-    recompute. Only invoked from the storefront admin panel when an operator
-    drills in; user-facing copy is always static templates."""
+    Grounded in the stored trail row (risk/conf/SHAP/features/event trail) -
+    never a recompute. Only invoked from the storefront admin panel when an
+    operator drills in; user-facing copy is always static templates.
+
+    When Gemini is unavailable this reports source="gemini_down" with an empty
+    explanation: the admin UI shows a clear "Gemini is down" state instead of a
+    fabricated note."""
     try:
         session = req.session
-        if session.get("root_cause_id") == "RC_PAYMENT_ISSUE":
-            # Direct technical trigger with no feature vector - the narrative
-            # would be fabricated from zeros. The deterministic note is honest.
-            return {"explanation": admin_explanation(session, "RC_PAYMENT_ISSUE"),
-                    "source": "deterministic"}
         if not client.use_llm:
-            cause_id = session.get("root_cause_id", "RC_GENERIC")
-            return {"explanation": admin_explanation(session, cause_id),
-                    "source": "deterministic"}
+            return {"explanation": "", "source": "gemini_down"}
         prompt = explain_admin_prompt(session)
         text = client._call_gemini_stateless(prompt)
-        if text is None:
-            cause_id = session.get("root_cause_id", "RC_GENERIC")
-            return {"explanation": admin_explanation(session, cause_id),
-                    "source": "deterministic"}
-        return {"explanation": text.strip(), "source": "gemini"}
+        if not text:
+            return {"explanation": "", "source": "gemini_down"}
+        return {"explanation": _strip_xml_tags(text.strip()), "source": "gemini"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
