@@ -185,17 +185,40 @@ def intervention_explain_ai(intervention_id: int, user: dict = Depends(auth.requ
                 "body": iv["body"],
             },
         })
-        # Narration grounding: the trail's own risk/confidence - the chat
-        # service narrates these numbers, never a recompute.
+        # Narration grounding: the exact evaluation that produced THIS
+        # intervention (same session + root cause, most recent at or before the
+        # intervention write). Never the last session eval - a later window-close
+        # eval would narrate the wrong cause and the wrong numbers.
         ev = conn.execute(
-            "SELECT risk_score, confidence FROM evaluation_log WHERE session_id = ? "
+            "SELECT risk_score, confidence, trigger_event, at_risk, guardrail_applied "
+            "FROM evaluation_log "
+            "WHERE session_id = ? AND root_cause_id = ? AND ts <= ? "
             "ORDER BY id DESC LIMIT 1",
-            (iv["session_id"],),
+            (iv["session_id"], iv["root_cause_id"], iv["ts"]),
         ).fetchone()
         if ev and ev["risk_score"] is not None:
             session["abandonment_probability_raw"] = ev["risk_score"]
         if ev and ev["confidence"] is not None:
             session["confidence_score_raw"] = ev["confidence"]
+        if ev and ev["trigger_event"]:
+            session["trigger_event"] = ev["trigger_event"]
+        elif iv["root_cause_id"] == "RC_PAYMENT_ISSUE":
+            # Payment failures bypass the ML eval (no evaluation_log row): the
+            # trigger is the checkout event itself.
+            session["trigger_event"] = "payment_failure"
+        if ev and ev["at_risk"] is not None:
+            session["at_risk"] = bool(ev["at_risk"])
+        if ev and ev["guardrail_applied"] is not None:
+            session["guardrail_applied"] = bool(ev["guardrail_applied"])
+        session["decision_source"] = iv["decision_source"] or "model"
+        session["cart_epoch"] = iv["cart_epoch"] or 1
+        # Offer type for the guardrail economics: the stored assist copy states
+        # it verbatim, so derive it from headline/body (EMI vs free delivery).
+        iv_text = f"{iv['headline'] or ''} {iv['body'] or ''}"
+        session["offer_type"] = (
+            "emi" if "EMI" in iv_text.upper()
+            else "free_delivery" if "free" in iv_text.lower() else None
+        )
         # Grounding trail: the shopper's actual events + engaged products so the
         # narrative can describe real behaviour (adds, views, removals) instead
         # of guessing from aggregate features alone.
@@ -274,7 +297,8 @@ def _trail_context_for_session(conn, session_id: str) -> tuple[list, list]:
     products = []
     for sku in sku_ids[:12]:
         p = conn.execute(
-            "SELECT sku_id, title, brand, price_inr, rating, category "
+            "SELECT sku_id, title, brand, price_inr, rating, category, "
+            "shipping_timeline, emi_available, review_summary "
             "FROM products WHERE sku_id = ?",
             (sku,),
         ).fetchone()
