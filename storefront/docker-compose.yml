@@ -7,17 +7,17 @@ services:
     ports:
       - "5000:5000"
     environment:
-      - AI_BASE_URL=${AI_BASE_URL:-http://cartflip_ai_microservice:8000}
+      # Reached through the host's published port, like the AI container
+      # reaches gemini-web-api via host.docker.internal:8081 — no shared network.
+      - AI_BASE_URL=${AI_BASE_URL:-http://host.docker.internal:8000}
+      - CHAT_BASE_URL=${CHAT_BASE_URL:-http://host.docker.internal:8001}
       - STORE_DB_PATH=/app/data/catalog.db
       - JWT_SECRET=cartflip-storefront-jwt-secret-2026-pinned
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
     volumes:
       - storefront_data:/app/data
 
 volumes:
   storefront_data:
-
-networks:
-  default:
-    name: cartflip_network
-    external: true
