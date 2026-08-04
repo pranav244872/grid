@@ -64,8 +64,12 @@ def overview(user: dict = Depends(auth.require_admin)):
         responses = {r["user_response"]: r["c"] for r in resp_rows if r["user_response"]}
         # 3-state funnel: converted > interacted > ignored. Dismissals are
         # actions, not terminal states (dismiss-then-checkout still converts).
-        engaged = responses.get("interacted", 0) + responses.get("converted", 0)
-        ctr = round(engaged / shown * 100, 1) if shown else 0.0
+        # CTR = real CTA clicks on shown interventions (interacted only) -
+        # conversions are their own metric, never bundled into click-through.
+        interacted = responses.get("interacted", 0)
+        converted = responses.get("converted", 0)
+        ctr = round(interacted / shown * 100, 1) if shown else 0.0
+        conversion_rate = round(converted / shown * 100, 1) if shown else 0.0
 
         llm = conn.execute(
             "SELECT AVG(llm_latency_ms) AS avg_ms, MAX(llm_latency_ms) AS max_ms "
@@ -75,7 +79,7 @@ def overview(user: dict = Depends(auth.require_admin)):
 
         # Per-cause rates, computed per root cause (a single blended rate would be
         # dragged down by RC_LOW_INTENT's alert path, which is designed to stop at
-        # 'interacted' — its payoff is deferred outside the epoch).
+        # 'interacted' - its payoff is deferred outside the epoch).
         causes = conn.execute(
             """
             SELECT root_cause_id,
@@ -104,8 +108,9 @@ def overview(user: dict = Depends(auth.require_admin)):
             "guardrail_rate": round(guardrails / at_risk * 100, 1) if at_risk else 0.0,
             "interventions_shown": shown,
             "responses": responses,
-            "engaged": engaged,
+            "engaged": interacted,
             "click_through_rate": f"{ctr}%",
+            "conversion_rate": f"{conversion_rate}%",
             "llm_calls": llm_calls,
             "llm_avg_ms": round(llm["avg_ms"]) if llm and llm["avg_ms"] else None,
             "llm_max_ms": llm["max_ms"] if llm and llm["max_ms"] else None,
@@ -153,7 +158,7 @@ def interventions(limit: int = 100, user: dict = Depends(auth.require_admin)):
 def intervention_explain_ai(intervention_id: int, user: dict = Depends(auth.require_admin)):
     """Lazy admin-only explainability: Gemini narrates why this intervention fired,
     grounded in the stored feature vector. Result is cached in intervention_log
-    (explanation_ai column) — subsequent calls are a plain SQLite read."""
+    (explanation_ai column) - subsequent calls are a plain SQLite read."""
     conn = db.get_conn()
     try:
         iv = conn.execute(
@@ -176,6 +181,17 @@ def intervention_explain_ai(intervention_id: int, user: dict = Depends(auth.requ
             "root_cause_id": iv["root_cause_id"],
             "shap_drivers": iv["shap_drivers"],
         })
+        # Narration grounding: the trail's own risk/confidence - the chat
+        # service narrates these numbers, never a recompute.
+        ev = conn.execute(
+            "SELECT risk_score, confidence FROM evaluation_log WHERE session_id = ? "
+            "ORDER BY id DESC LIMIT 1",
+            (iv["session_id"],),
+        ).fetchone()
+        if ev and ev["risk_score"] is not None:
+            session["abandonment_probability_raw"] = ev["risk_score"]
+        if ev and ev["confidence"] is not None:
+            session["confidence_score_raw"] = ev["confidence"]
         explanation, source = ai_client.explain_admin(
             session,
             product_context=_product_context_for_session(conn, iv["session_id"]),
@@ -254,7 +270,7 @@ def session_trail(session_id: str, user: dict = Depends(auth.require_admin)):
 
 @router.get("/sessions")
 def list_sessions(limit: int = 200, user: dict = Depends(auth.require_admin)):
-    """One row per observed session, newest activity first — metadata only
+    """One row per observed session, newest activity first - metadata only
     (no embedded events) so the Sessions list page stays one cheap query.
     Outcome per session: 'converted' (any intervention row converted OR an
     order placed during the session window), 'intervened' (shown a widget but
@@ -365,7 +381,7 @@ def user_profile(user_id: int, user: dict = Depends(auth.require_admin)):
 @router.get("/users/{user_id}/sessions")
 def user_sessions(user_id: int, user: dict = Depends(auth.require_admin)):
     """Metadata-only session list for a single user (timeline events are served
-    by /admin/session/{id} — no need to embed them here)."""
+    by /admin/session/{id} - no need to embed them here)."""
     conn = db.get_conn()
     try:
         u = conn.execute("SELECT username FROM users WHERE id = ?", (user_id,)).fetchone()

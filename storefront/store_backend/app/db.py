@@ -157,7 +157,7 @@ def init_db() -> None:
         if "cart_epoch" not in icols:
             # Pre-3-state schema: wipe dev rows and rebuild with per-epoch
             # attribution + 3-state logging columns (UNIQUE now includes cart_epoch).
-            # NOTE: re-run the full SCHEMA, not just INTERVENTION_LOG_DDL — the
+            # NOTE: re-run the full SCHEMA, not just INTERVENTION_LOG_DDL - the
             # DROP below removes intervention_actions/price_alerts if present.
             conn.execute("DROP TABLE IF EXISTS intervention_log")
             conn.executescript(SCHEMA)
@@ -192,7 +192,7 @@ SELLER_COLUMNS = {
     "seller_tenure_years": "INTEGER",
 }
 
-# Deterministic pools — same (brand, category) always maps to the same seller,
+# Deterministic pools - same (brand, category) always maps to the same seller,
 # so the seller card stays stable across page loads and the rating math below
 # is real (computed over the seller's actual catalog rows).
 SELLER_NAMES = [
@@ -222,7 +222,7 @@ def _ensure_seller_columns(conn, pcols) -> None:
 
 def _backfill_sellers(conn) -> None:
     """Assign a seller per (brand, category) group, then compute the seller's
-    rating/products_count over ALL of their rows — so "avg rating for his
+    rating/products_count over ALL of their rows - so "avg rating for his
     products" is a real aggregate, not a per-product fiction."""
     groups: dict[str, list] = {}
     for r in conn.execute(

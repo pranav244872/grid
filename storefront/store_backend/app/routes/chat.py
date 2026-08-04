@@ -1,4 +1,4 @@
-"""Chat assistant backend — grounded in the actual product row, no fake
+"""Chat assistant backend - grounded in the actual product row, no fake
 answers. Replies are rule-routed over specs/review_summary/prices, with inline
 citation markers ([1], [2]…) so every claim is traceable to a source. The
 markers render as superscripts in the drawer UI; hovering shows the source."""
@@ -41,12 +41,48 @@ def _load_product(conn, sku_id: str) -> dict | None:
 
 
 def _similar(conn, product: dict, limit: int = 3) -> list[dict]:
+    """Same-category alternatives (real similarity), top-rated first. Never
+    catalog-wide noise - a comparison is only meaningful within a category."""
     rows = conn.execute(
-        "SELECT title, price_inr, rating FROM products "
-        "WHERE sku_id != ? AND emi_available = 1 ORDER BY rating DESC, price_inr LIMIT ?",
-        (product["sku_id"], limit),
+        "SELECT sku_id, title, price_inr, rating, review_count, emi_available, "
+        "shipping_timeline FROM products "
+        "WHERE category = ? AND sku_id != ? ORDER BY rating DESC, price_inr LIMIT ?",
+        (product.get("category"), product["sku_id"], limit),
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+def _touched_compare(conn, user_id: int, exclude_sku: str, limit: int = 3) -> list[dict]:
+    """Products the customer ACTUALLY touched in the current epoch (add / detail
+    view / remove), most recent first - the honest comparison set (mirrors
+    decision._product_context's window semantics). Empty when the epoch has no
+    touch data or no window is open."""
+    row = conn.execute(
+        "SELECT session_id, last_epoch_start_ts FROM user_state WHERE user_id = ?",
+        (user_id,),
+    ).fetchone()
+    if not row or not row["session_id"]:
+        return []
+    anchor_ts = decision._session_anchor(
+        conn, row["session_id"], row["last_epoch_start_ts"] or 0)
+    if anchor_ts is None:
+        return []
+    skus = conn.execute(
+        "SELECT sku_id FROM session_events WHERE session_id = ? "
+        "AND event_type IN ('add_to_cart', 'product_detail_view', 'remove_from_cart') "
+        "AND sku_id IS NOT NULL AND sku_id != ? AND ts_epoch_ms >= ? AND ts_epoch_ms <= ? "
+        "GROUP BY sku_id ORDER BY MAX(ts_epoch_ms) DESC LIMIT ?",
+        (row["session_id"], exclude_sku, anchor_ts, anchor_ts + decision.WINDOW_MS, limit),
+    ).fetchall()
+    out = []
+    for r in skus:
+        p = conn.execute(
+            "SELECT sku_id, title, price_inr, rating, review_count, emi_available, "
+            "shipping_timeline FROM products WHERE sku_id = ?", (r["sku_id"],),
+        ).fetchone()
+        if p:
+            out.append(dict(p))
+    return out
 
 
 @router.post("/start")
@@ -63,15 +99,21 @@ def start_chat(req: StartRequest, user: dict = Depends(auth.get_current_user)):
         product = _load_product(conn, req.sku_id) if req.sku_id else None
         if req.mode in ("compare", "product") and not product:
             raise HTTPException(status_code=404, detail="Product not found")
+        if req.mode == "compare":
+            similar = _touched_compare(conn, user["user_id"], product["sku_id"])
+            if not similar:
+                similar = _similar(conn, product)
+        else:
+            similar = _similar(conn, product) if product else []
         ctx = {
             "mode": req.mode,
             "product": product,
-            "similar": _similar(conn, product) if product else [],
+            "similar": similar,
         }
         _CHATS[srow["session_id"]] = ctx
         opener = {
             "compare": "Compare alternatives side-by-side",
-            "support": "CartFlip support — we reply instantly",
+            "support": "CartFlip support. We reply instantly",
             "product": f"Ask about {product['title']}",
         }[req.mode]
         return {"chat_id": srow["session_id"], "mode": req.mode, "opener": opener, "context": ctx}
@@ -105,16 +147,16 @@ def chat_message(req: MessageRequest, user: dict = Depends(auth.get_current_user
 # Sources offered to Gemini for inline [n] citation; only markers actually
 # present in the reply are returned, so the UI never shows dangling superscripts.
 _SOURCES = [
-    {"n": 1, "source": "product catalog — price, EMI eligibility & specs"},
-    {"n": 2, "source": "review_summary — aggregated verified purchase reviews"},
-    {"n": 3, "source": "product catalog — shipping timeline & delivery policy"},
+    {"n": 1, "source": "product catalog: price, EMI eligibility & specs"},
+    {"n": 2, "source": "review_summary: aggregated verified purchase reviews"},
+    {"n": 3, "source": "product catalog: shipping timeline & delivery policy"},
     {"n": 4, "source": "returns & warranty policy (30-day returns, 7-day replacement, 1-year warranty)"},
-    {"n": 5, "source": "CartFlip explainability — risk model + root-cause classifier, SHAP-grounded"},
+    {"n": 5, "source": "CartFlip explainability: risk model + root-cause classifier, SHAP-grounded"},
 ]
 
 
 def _llm_answer(ctx: dict, text: str) -> tuple[str, list[dict], str]:
-    """LLM first (grounded in the actual product row via the ai_microservice),
+    """LLM first (grounded in the actual product row via the chat service),
     deterministic fallback with hard citations when Gemini is unavailable."""
     product = ctx.get("product") or {}
     res = ai_client.chat(
@@ -154,19 +196,23 @@ def _product_payload(ctx: dict, product: dict) -> dict | None:
 def compare_products(req: StartRequest, user: dict = Depends(auth.get_current_user)):
     """LLM-rendered side-by-side comparison for the RC_COMPARISON panel.
     Gemini gets the anchor + real alternatives with facts (price, EMI, rating,
-    reviews, specs) and a tight prompt: actual differences, good/bad of each.
-    Returns source='unavailable' when Gemini is down — the frontend then shows
-    the deterministic spec grid instead. No chat session is created."""
+    reviews, specs) and a tight prompt: actual differences, good/bad of each,
+    and a FINAL explicit recommendation naming the best-fit product. Gemini is
+    a hard dependency (the app starts only when it's up) - no fallback. No
+    chat session is created."""
     conn = db.get_conn()
     try:
         product = _load_product(conn, req.sku_id) if req.sku_id else None
         if not product:
             raise HTTPException(status_code=404, detail="Product not found")
-        similar = _similar(conn, product, limit=3)
+        similar = _touched_compare(conn, user["user_id"], product["sku_id"])
+        if not similar:
+            similar = _similar(conn, product, limit=3)
         res = ai_client.chat(
             message=("Compare these products side-by-side: what are the ACTUAL differences, "
-                     "and the good and bad of each? Give a verdict on which fits typical "
-                     "shopping needs best."),
+                     "and the good and bad of each? End with an explicit final "
+                     "recommendation on one line: '**Recommendation: <product title>** "
+                     "(one-line reason).' Name exactly one product."),
             mode="compare",
             product=_product_payload(None, product),
             similar=similar,
@@ -216,30 +262,30 @@ def _answer(ctx: dict, text: str) -> tuple[str, list[dict]]:
 
     if any(w in text.lower() for w in ("emi", "install", "payment plan")):
         if not p or not p.get("emi_available"):
-            return (f"**No-cost EMI isn't available on {title} right now** — but the full "
+            return (f"**No-cost EMI isn't available on {title} right now**, but the full "
                     f"price is {price:,} INR and you can still check out normally. "
                     f"{cite('product catalog, emi_available')} "
                     f"Tell me what budget you're aiming for and I'll suggest alternatives.", citations)
         monthly = decision.monthly_emi(price)
-        return (f"**Yes — {title} is on no-cost EMI.** The price splits into 3 no-cost "
-                f"monthly instalments of about **{monthly:,} INR** each — you pay 1 of 3 "
+        return (f"**Yes, {title} is on no-cost EMI.** The price splits into 3 no-cost "
+                f"monthly instalments of about **{monthly:,} INR** each. You pay 1 of 3 "
                 f"today and the remaining instalments are recorded on your order. No "
                 f"interest is added. {cite('product catalog, emi_available + price_inr')} "
                 f"Tap **Apply EMI** on the item's removal modal (or ask me to toggle it in "
-                f"your cart) — the cart price drops to the instalment.", citations)
+                f"your cart), and the cart price drops to the instalment.", citations)
 
     if any(w in text for w in ("ship", "deliver", "arrive", "delivery")):
         from app.routes.products import eta_days_from
         n = eta_days_from((p or {}).get("shipping_timeline"))
         day_txt = "1 day" if n == 1 else f"{n} business days"
         if p:
-            return (f"**{title}** arrives within **{day_txt}** of order confirmation — "
-                    f"{p.get('shipping_timeline')}. {cite('product catalog, shipping_timeline')} "
+            return (f"**{title}** arrives within **{day_txt}** of order confirmation "
+                    f"({p.get('shipping_timeline')}). {cite('product catalog, shipping_timeline')} "
                     f"Delivery costs 10% of the order value; it's **free till midnight** "
                     f"when today's offer is active on your cart. Delivery is guaranteed at "
                     f"checkout: if it's late, the shipping fee is waived.", citations)
         return (f"**Delivery** costs 10% of your order value (GST extra). We sometimes run a "
-                f"**free-delivery offer valid till midnight** — check your cart for today's offer. "
+                f"**free-delivery offer valid till midnight**. Check your cart for today's offer. "
                 f"{cite('catalog-wide delivery policy')}", citations)
 
     if any(w in text for w in ("review", "quality", "reliable", "bad", "good", "worth")):
@@ -254,15 +300,15 @@ def _answer(ctx: dict, text: str) -> tuple[str, list[dict]]:
             lines.append(f"Full rating: **{p.get('rating', 'n/a')}/5** from verified purchases. "
                          f"{cite('review_summary, aggregated from verified purchase reviews')}")
             return ("\n".join(lines), citations)
-        return (f"I don't have enough review data for {title} yet — it's a newer listing. "
-                f"{cite('review_summary, empty — no verified reviews aggregated')}", citations)
+        return (f"I don't have enough review data for {title} yet. It's a newer listing. "
+                f"{cite('review_summary, empty (no verified reviews aggregated)')}", citations)
 
     if any(w in text for w in ("compare", "alternative", "other", "similar", "different", "instead")):
         sim = ctx.get("similar") or []
         if sim:
             lines = [f"**Alternatives to {title}** (all EMI-eligible, sorted by rating):"]
             for i, s in enumerate(sim, 1):
-                lines.append(f"- **{s['title']}** — {s['price_inr']:,} INR, ★ {s['rating']}")
+                lines.append(f"- **{s['title']}**: {s['price_inr']:,} INR, ★ {s['rating']}")
             lines.append(f"{cite('product catalog, similar products filtered by emi_available + rating')}")
             return ("\n".join(lines), citations)
         return (f"We don't currently list direct alternatives to {title}. "
@@ -272,23 +318,23 @@ def _answer(ctx: dict, text: str) -> tuple[str, list[dict]]:
         return (f"Every CartFlip order carries a **30-day no-questions return window**, "
                 f"a **7-day easy replacement** on defects, and a **1-year brand warranty** on "
                 f"eligible electronics. Start a return from the "
-                f"order page — the label is generated instantly. {cite('catalog-wide returns & warranty policy')}", citations)
+                f"order page. The label is generated instantly. {cite('catalog-wide returns & warranty policy')}", citations)
 
     if any(w in text for w in ("human", "agent", "support", "call", "talk", "person", "help me")):
-        return (f"You can reach a human at **support@cartflip.in** or via the contact form — average "
+        return (f"You can reach a human at **support@cartflip.in** or via the contact form. Average "
                 f"first reply under 4 minutes during 9am–9pm IST. {cite('support policy, published SLA')} "
-                f"If this is about a payment issue, your cart is never cleared on a failed payment — "
+                f"If this is about a payment issue, your cart is never cleared on a failed payment. "
                 f"retry and it'll go through.", citations)
 
     if any(w in text for w in ("how", "why", "model", "ai", "risk", "predict", "score")):
         return (f"This store runs **CartFlip's explainable abandonment engine**: every few seconds, a "
                 f"gradient-boosted risk model scores your session signals (dwell, cart value, page "
-                f"depth, intent) and a root-cause classifier picks *why* you might hesitate — price, "
+                f"depth, intent) and a root-cause classifier picks *why* you might hesitate: price, "
                 f"comparison, delivery, or quality. When a cause fires, we surface one focused assist "
-                f"for it. {cite('ai_microservice: evaluate_session — HistGBM + RF classifiers with SHAP')}", citations)
+                f"for it. {cite('Decision service: evaluate_session (HistGBM + RF classifiers with SHAP)')}", citations)
 
     # Default: grounded product summary.
-    lines = [f"**{title}** — {price:,} INR."]
+    lines = [f"**{title}**: {price:,} INR."]
     if specs:
         top = list(specs.items())[:4]
         lines.append("Key specs:")

@@ -7,9 +7,25 @@ from app import auth, db
 router = APIRouter(prefix="/products", tags=["products"])
 
 
+def _get_images_for_sku(sku_id: str, default_url: str) -> list:
+    import os
+    base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    folder_path = os.path.join(base_dir, "product_images", sku_id)
+    if os.path.exists(folder_path) and os.path.isdir(folder_path):
+        valid_exts = {".jpg", ".jpeg", ".png", ".webp", ".svg"}
+        files = [
+            f for f in sorted(os.listdir(folder_path))
+            if os.path.splitext(f)[1].lower() in valid_exts
+        ]
+        if files:
+            return [f"/product_images/{sku_id}/{f}" for f in files[:5]]
+    return [default_url] if default_url else []
+
+
 def _to_dict(p) -> dict:
     d = dict(p)
     d["similar_products"] = []
+    d["images"] = _get_images_for_sku(p["sku_id"], d.get("image_url", ""))
     try:
         similar = json.loads(p["similar_skus"] or "[]")
     except (ValueError, TypeError):
@@ -39,7 +55,7 @@ def list_products(q: str = "", category: str = "", user: dict = Depends(auth.get
         if category:
             sql += " AND category = ?"
             params.append(category)
-        rows = conn.execute(sql + " ORDER BY rating DESC, review_count DESC LIMIT 60", params).fetchall()
+        rows = conn.execute(sql + " ORDER BY rating DESC, review_count DESC LIMIT 200", params).fetchall()
         
         # Log the search event to session_events so search_count reflects user action
         if q:
@@ -111,11 +127,10 @@ def get_product(sku_id: str, user: dict = Depends(auth.get_current_user)):
 @router.post("/{sku_id}/heartbeat")
 def heartbeat(sku_id: str, user: dict = Depends(auth.get_current_user)):
     """Dwell beat while the user stays on this product page (frontend fires every
-    10s). Logs a real product_detail_view so the dwell taxonomy sees the same-SKU
-    view count climb, then triggers a beat-scope evaluation: P3 high-ticket
-    (~10s), P4 quality (~20s), the offers override, … No 50s decisive rule
-    anymore — EVERY beat evaluates; the taxonomy decides whether anything is
-    due at that dwell depth."""
+    10s). Logs a real product_detail_view so the dwell signals see the same-SKU
+    view count climb, then triggers a beat-scope evaluation - EVERY beat
+    evaluates; the decision service decides whether anything is due at that
+    dwell depth."""
     conn = db.get_conn()
     try:
         p = conn.execute("SELECT sku_id FROM products WHERE sku_id = ?", (sku_id,)).fetchone()
@@ -170,9 +185,9 @@ def heartbeat(sku_id: str, user: dict = Depends(auth.get_current_user)):
 
 @router.post("/{sku_id}/view_offers")
 def view_offers(sku_id: str, user: dict = Depends(auth.get_current_user)):
-    """Logs a view_offers event when user expands the Available Offers accordion.
-    Non-decisive — the next beat/close evaluation picks it up via the offers
-    override (bucket >= 7 → deterministic RC_PRICE)."""
+    """Logs a view_offers event when the user expands the Available Offers
+    accordion - the next beat/close evaluation picks it up as an offers-interest
+    signal."""
     conn = db.get_conn()
     try:
         row = conn.execute("SELECT session_id FROM user_state WHERE user_id = ?",
@@ -193,7 +208,7 @@ def view_offers(sku_id: str, user: dict = Depends(auth.get_current_user)):
 
 
 def eta_days_from(timeline: str | None) -> int:
-    """Canonical ETA derivation from a shipping_timeline label — the ONE place
+    """Canonical ETA derivation from a shipping_timeline label - the ONE place
     delivery-day counts are computed, so the modal timeline, chat answers and
     any ETA surface stay consistent (e.g. '1-Day Express Shipping' → 1)."""
     import re as _re
@@ -237,7 +252,7 @@ def _delivery_details(p) -> dict:
 
 @router.get("/{sku_id}/delivery")
 def get_delivery_details(sku_id: str, user: dict = Depends(auth.get_current_user)):
-    """Pure delivery details — no events, no intervention side effects. Used by
+    """Pure delivery details - no events, no intervention side effects. Used by
     the delivery details modal."""
     conn = db.get_conn()
     try:
@@ -245,72 +260,6 @@ def get_delivery_details(sku_id: str, user: dict = Depends(auth.get_current_user
         if not p:
             raise HTTPException(status_code=404, detail="Product not found")
         return {"ok": True, "details": _delivery_details(p)}
-    finally:
-        conn.close()
-
-
-@router.post("/{sku_id}/delivery_info")
-def delivery_info(sku_id: str, user: dict = Depends(auth.get_current_user)):
-    """Delivery Learn More — bifurcated by design:
-    • If an intervention has already occurred this epoch, the button is NOT an
-      intervention trigger — it opens the delivery details modal directly. When
-      that earlier intervention IS the still-open RC_DELIVERY row, this click IS
-      the interaction: logged as 'learn_more' (row flips to 'interacted').
-    • Only when no intervention exists this epoch does the click act as the
-      trigger (RC_DELIVERY toast fires).
-    States: interacted = Learn More / viewed delivery details;
-    converted = purchase after seeing (mark_converted at checkout)."""
-    conn = db.get_conn()
-    try:
-        p = conn.execute("SELECT * FROM products WHERE sku_id = ?", (sku_id,)).fetchone()
-        if not p:
-            raise HTTPException(status_code=404, detail="Product not found")
-        row = conn.execute("SELECT session_id FROM user_state WHERE user_id = ?",
-                           (user["user_id"],)).fetchone()
-        details = _delivery_details(p)
-        if not row or not row["session_id"]:
-            return {"ok": True, "triggered": False, "intervention_occurred": False,
-                    "interacted": False, "details": details}
-        import time as _t
-        session_id = row["session_id"]
-        conn.execute(
-            "INSERT INTO session_events (session_id, user_id, event_type, sku_id, query, ts_epoch_ms) "
-            "VALUES (?, ?, 'delivery_learn_more', ?, 'manual trigger', ?)",
-            (session_id, user["user_id"], sku_id, int(_t.time() * 1000)),
-        )
-        conn.commit()
-
-        from app import decision
-        ep = decision._epoch_of(conn, user["user_id"])
-        existing = None
-        if ep is not None and ep[0] == session_id:
-            existing = conn.execute(
-                "SELECT id, root_cause_id, user_response FROM intervention_log "
-                "WHERE session_id = ? AND cart_epoch = ? LIMIT 1",
-                (session_id, ep[1]),
-            ).fetchone()
-
-        if existing is None:
-            # No intervention this epoch → this click IS the trigger.
-            product_ctx = {
-                "sku_id": p["sku_id"], "title": p["title"], "brand": p["brand"],
-                "price_inr": p["price_inr"],
-                "shipping_timeline": p["shipping_timeline"],
-            }
-            result = decision.trigger_delivery_intervention(user["user_id"], session_id, product_ctx)
-            return {"ok": True, "triggered": result is not None, "intervention_occurred": False,
-                    "interacted": False, "details": details}
-
-        # An intervention already occurred this epoch → modal path. If it is the
-        # still-open delivery row, the Learn More click is its interact action.
-        interacted = False
-        if existing["root_cause_id"] == "RC_DELIVERY" and existing["user_response"] is None:
-            decision.record_interaction(conn, existing["id"], "interact", "learn_more")
-            conn.commit()
-            interacted = True
-        return {"ok": True, "triggered": False, "intervention_occurred": True,
-                "interacted": interacted, "intervention_id": existing["id"],
-                "details": details}
     finally:
         conn.close()
 

@@ -94,7 +94,7 @@ def respond(req: RespondRequest, user: dict = Depends(auth.get_current_user)):
             raise HTTPException(status_code=404, detail="Intervention not found")
         if res["session_id"] != session_id:
             raise HTTPException(status_code=404, detail="Intervention not found for this session")
-        # Handled intervention must not re-appear on the next poll — clear or
+        # Handled intervention must not re-appear on the next poll - clear or
         # roll back current_decision so the dismissed iv can never resurrect.
         conn.execute(
             "UPDATE current_decision SET state = 'none', headline = '', body = '', "

@@ -85,7 +85,7 @@ def login(req: LoginRequest):
 def logout(user: dict = Depends(auth.get_current_user)):
     """Ends the current browsing session deterministically: open interventions
     resolve to 'ignored', the active decision is cleared, and in-memory epoch
-    timers/closure flags are dropped. Idempotent — safe to call repeatedly.
+    timers/closure flags are dropped. Idempotent - safe to call repeatedly.
     The next login rotates to a fresh session_id via _new_browsing_session."""
     user_id = user["user_id"]
     conn = db.get_conn()

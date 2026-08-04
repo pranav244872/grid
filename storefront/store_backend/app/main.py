@@ -34,7 +34,7 @@ async def on_startup():
 
 
 async def _background_sweep() -> None:
-    """Every 60s: resolve stale open interventions (600s inactivity rule) —
+    """Every 60s: resolve stale open interventions (600s inactivity rule) -
     DB-backed, so restarts don't strand rows. (Price-drop alerts were removed.)"""
     import asyncio
     from app import decision
@@ -47,13 +47,13 @@ async def _background_sweep() -> None:
             logging.getLogger("sweep").exception("sweep failed: %s", e)
 
 
+product_img_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "product_images"))
+if os.path.isdir(product_img_dir):
+    app.mount("/product_images", StaticFiles(directory=product_img_dir), name="product_images")
+
 if os.path.isdir(STATIC_DIR):
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.mount("/assets", StaticFiles(directory=os.path.join(STATIC_DIR, "assets")), name="assets")
-    
-    product_img_dir = os.path.join(STATIC_DIR, "product_images")
-    if os.path.isdir(product_img_dir):
-        app.mount("/product_images", StaticFiles(directory=product_img_dir), name="product_images")
 
     @app.get("/{full_path:path}")
     def spa(full_path: str):

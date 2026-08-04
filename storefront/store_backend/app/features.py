@@ -1,5 +1,5 @@
 """
-Feature aggregation — EXACT port of training/data_processing/extract_truncated_sessions_120s.py
+Feature aggregation - EXACT port of training/data_processing/extract_truncated_sessions_120s.py
 semantics (window [first_add_ts, first_add_ts + 120s], 5s same-SKU remove dedup, K>=2
 category-ratio guard). The model must see live features computed exactly as it was trained on.
 """
@@ -86,6 +86,10 @@ def compute_features(conn, session_id: str, anchor_ts: int, now_ts: int) -> dict
         shown_total += len(shown)
         clicked_total += len(clicked)
 
+    # offer_views: how many times the user opened an intervention/offer widget
+    # this window (view_offers events).
+    offer_views = sum(1 for r in rows if r["event_type"] == "view_offers")
+
     features = {
         "session_duration_sec": round((max(ts_list) - min(ts_list)) / 1000.0, 2),
         "total_product_actions": len(browse),
@@ -99,5 +103,6 @@ def compute_features(conn, session_id: str, anchor_ts: int, now_ts: int) -> dict
         "search_click_count": search_click_count,
         "avg_price_bucket": round(sum(buckets) / len(buckets), 2) if buckets else 7.0,
         "max_price_bucket": max(buckets) if buckets else 7.0,
+        "offer_views": offer_views,
     }
     return features

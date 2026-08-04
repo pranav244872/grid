@@ -56,7 +56,7 @@ class ConnectionManager:
         if loop and loop.is_running():
             asyncio.run_coroutine_threadsafe(self.broadcast_session(session_id, data), loop)
         else:
-            logger.error("[WS] Cannot push sync notification — event loop is not captured or running!")
+            logger.error("[WS] Cannot push sync notification - event loop is not captured or running!")
 
 manager = ConnectionManager()
 

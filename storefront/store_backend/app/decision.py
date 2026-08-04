@@ -1,26 +1,20 @@
 """
-Decision engine — single intervention per cart-epoch, 120s window anchored at first add.
+Decision engine - single intervention per cart-epoch, 120s window anchored at first add.
 
-Taxonomy engine (deterministic P1–P7 verdicts, the exact chain the models were
-trained on — tag_root_causes_120s.py):
+PURE ORCHESTRATION (no rules, no models in the storefront):
   * Every meaningful event is logged to session_events (admin trail).
   * Evaluations run on:
       - remove_from_cart  -> immediately, every time (strongest signal, can't un-happen)
-      - heartbeat beat    -> debounced, EVERY 10s dwell beat (P3/P4 need dwell — never
-                              instant on add; the ~2nd beat ≈ 20s is the quality dwell)
-      - product_detail_view / add_to_cart / search -> debounced, but ONLY the P1/P2
-                              rules can fire instantly (2nd same-category product
-                              opened → RC_COMPARISON). Everything else stays quiet.
-      - window_close      -> once, 120s after the epoch's first add; full P1–P7 chain
-                              first, Model A/B fallback when no rule fires
-                              (LOW_INTENT idle / GENERIC).
-  * Verdicts = taxonomy priority chain (P1 remove→PRICE, P2 comparison, P3 bucket≥8→
-    PRICE, P4 quality, P5 delivery) evaluated on live features; the offers override
-    (view_offers on bucket ≥ 7) sits between P3 and P4 on dwell evals. Model A is the
-    at-risk gate on every eval; Model B is the honest fallback at window close only.
-  * Single intervention per epoch: any at-risk verdict (rule or model) closes the
-    epoch — at most one intervention row per epoch (RC_PAYMENT_ISSUE is the sole
-    exception: a checkout-time event that may coexist with the shopping row).
+      - heartbeat beat    -> debounced, EVERY 10s dwell beat
+      - product_detail_view / add_to_cart / search -> debounced
+      - window_close      -> once, 120s after the epoch's first add
+  * The decision service (AI_BASE_URL) owns every verdict: the storefront sends
+    the live feature vector + trigger event and trusts the returned at_risk,
+    root_cause_id and decision_source. It only resolves quiet vs widget paths,
+    offer copy, and the single-intervention close.
+  * Single intervention per epoch: any at-risk verdict closes the epoch - at most
+    one intervention row per epoch (RC_PAYMENT_ISSUE is the sole exception: a
+    checkout-time event that may coexist with the shopping row).
   * 3-state logging: user_response ∈ {NULL (open), 'converted', 'interacted', 'ignored'}.
     Checkout converts every open/interacted row of the epoch; logout or 600s inactivity
     resolves open rows to 'ignored'; CTA clicks/interactions flip rows to 'interacted'
@@ -55,7 +49,7 @@ STATE_EVALUATING = "evaluating"
 
 GUARDRAIL_COPY = {
     "headline": "Need a bit more time?",
-    "body": "We'll save this for later — your cart is safe.",
+    "body": "We'll save this for later. Your cart is safe.",
 }
 
 DECISIVE_TRIGGERS = ("remove_from_cart", "window_close")
@@ -80,7 +74,7 @@ def _eval_serial(session_id: str) -> threading.Lock:
 
 
 def _epoch_has_intervention(conn, session_id: str, epoch: int) -> bool:
-    """True when an intervention row already exists for this epoch — the epoch's
+    """True when an intervention row already exists for this epoch - the epoch's
     single verdict has landed. DB truth beats the in-memory _epoch_closed flag:
     it survives eval-thread crashes and is visible to every connection."""
     return conn.execute(
@@ -173,7 +167,7 @@ def _upsert_intervention(conn, session_id: str, ts: str, cause: str,
     """Insert (or update, per session+cause+epoch) the intervention row and return its id.
     features_json caches the exact evaluated feature vector so on-demand admin
     explainability (Gemini) can replug it later without recomputation.
-    NOTE: cart_epoch must be passed explicitly — the column default is only a
+    NOTE: cart_epoch must be passed explicitly - the column default is only a
     backstop; relying on it would pin every epoch to 1."""
     conn.execute(
         """
@@ -198,7 +192,7 @@ def _upsert_intervention(conn, session_id: str, ts: str, cause: str,
 
 def _product_context(conn, session_id: str, anchor_ts: int) -> dict | None:
     """Product/offer context for the most recently touched SKU in the window
-    (feeds the Gemini copy prompt — catalog data only, never the clickstream).
+    (feeds the Gemini copy prompt - catalog data only, never the clickstream).
 
     The comparison set is built from the products the customer ACTUALLY touched
     in this window: the comparison category is the one with the most distinct
@@ -245,12 +239,12 @@ def _product_context(conn, session_id: str, anchor_ts: int) -> dict | None:
     comp_cat = max(by_cat.items(), key=lambda kv: len(kv[1]))[0]
     comp_skus = by_cat.get(comp_cat, [])
     if len(comp_skus) >= 2:
-        # Real comparison set — products the customer ACTUALLY touched.
+        # Real comparison set - products the customer ACTUALLY touched.
         anchor_sku = comp_skus[0]  # most recently touched within the set
         alt_skus = comp_skus[1:3]
     else:
         # No same-category comparison: the anchor is the product the customer
-        # actually touched. The catalog's static similar_skus list is noise —
+        # actually touched. The catalog's static similar_skus list is noise -
         # NEVER a fallback for the anchor or the alternatives grid (a similar
         # product is not in the cart and must never drive offer copy).
         anchor_sku = most_recent_sku
@@ -302,7 +296,7 @@ def _category_of(conn, sku_id: str) -> str | None:
 
 
 def _sweep_ignored(conn) -> None:
-    """Open interventions older than IGNORE_AFTER_S become 'ignored' — the
+    """Open interventions older than IGNORE_AFTER_S become 'ignored' - the
     10-minute inactivity resolution rule of the 3-state model."""
     cutoff = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - IGNORE_AFTER_S))
     rows = conn.execute(
@@ -326,7 +320,7 @@ def _cancel_close_timer(session_id: str) -> None:
 
 def _schedule_close(conn, session_id: str, user_id: int, anchor_ts: int) -> None:
     """One-shot timer that fires the window-close evaluation 120s after the epoch
-    anchor — only if no decisive evaluation has already resolved the epoch."""
+    anchor - only if no decisive evaluation has already resolved the epoch."""
     with _lock:
         if _window_anchor.get(session_id) == anchor_ts and session_id in _close_timer:
             return
@@ -366,7 +360,7 @@ def _log_eval_row(conn, session_id: str, trigger: str, result: dict,
 
 def _mark_closed(session_id: str, epoch: int) -> None:
     """Closes the epoch after its single intervention verdict lands (window_close,
-    any at-risk model verdict, or a deterministic trigger). The epoch is DONE —
+    any at-risk model verdict, or a deterministic trigger). The epoch is DONE -
     later events are logged to session_events only (admin trail) until cart reset
     or checkout rolls cart_epoch, which clears this flag via reset_session()."""
     with _lock:
@@ -376,63 +370,13 @@ def _mark_closed(session_id: str, epoch: int) -> None:
     _cancel_close_timer(session_id)
 
 
-def _instant_verdict(feats: dict) -> tuple[str, str] | tuple[None, None]:
-    """Instant-scope taxonomy rules (add/view/search events, debounced):
-    P1 (explicit removal) and P2 (comparison) only — everything else needs
-    dwell and stays quiet."""
-    if feats.get("remove_from_cart_count", 0) >= 1:
-        return "RC_PRICE", "taxonomy_rule"
-    skus = feats.get("unique_skus_viewed", 0)
-    if skus >= 2 and skus > feats.get("unique_categories_viewed", 1):
-        return "RC_COMPARISON", "taxonomy_rule"
-    return None, None
-
-
-def _taxonomy_verdict(conn, session_id: str, feats: dict, anchor: int,
-                      beat_scope: bool, close_scope: bool) -> tuple[str, str] | tuple[None, None]:
-    """Dwell/close-scope taxonomy chain — live tagger semantics
-    (tag_root_causes_120s.py), with the offers override between P3 and P4.
-    Returns (cause, decision_source) or (None, None) when no rule fires
-    (window close then falls back to Model A/B)."""
-    removes = feats.get("remove_from_cart_count", 0)
-    skus = feats.get("unique_skus_viewed", 0)
-    cats = feats.get("unique_categories_viewed", 1)
-    bucket = float(feats.get("max_price_bucket") or 7.0)
-    views = feats.get("detail_views", 0)
-    duration = feats.get("session_duration_sec", 0) or 0
-    search = feats.get("search_count", 0)
-
-    if removes >= 1:
-        return "RC_PRICE", "taxonomy_rule"          # P1
-    if skus >= 2 and skus > cats:
-        return "RC_COMPARISON", "taxonomy_rule"     # P2
-    if beat_scope or close_scope:
-        offer_views = conn.execute(
-            "SELECT COUNT(*) AS c FROM session_events WHERE session_id = ? "
-            "AND event_type = 'view_offers' AND ts_epoch_ms >= ? AND ts_epoch_ms <= ?",
-            (session_id, anchor, anchor + WINDOW_MS),
-        ).fetchone()["c"]
-        if offer_views > 0 and bucket >= 7.0:
-            return "RC_PRICE", "deterministic_override"  # offers override (P3 zone)
-        if bucket >= 8.0:
-            return "RC_PRICE", "taxonomy_rule"      # P3 — high-ticket price friction
-    if views >= 2 and skus <= 2 and duration >= 15 and search == 0:
-        return "RC_QUALITY", "taxonomy_rule"        # P4 — quality scrutiny (dwell)
-    if bucket <= 5.0 and views <= 2 and duration > 20:
-        return "RC_DELIVERY", "taxonomy_rule"       # P5 — low-basket delivery concern
-    # P6/P7 unreachable on live timed evals (first beat >= 10s; close is 120s):
-    # Model A/B owns LOW_INTENT/GENERIC at window close.
-    return None, None
-
-
 def _rule_copy(conn, cause: str, product_ctx: dict | None) -> tuple[str, str]:
-    """Deterministic template copy for taxonomy verdicts (pipeline COPY_VARIANTS
-    parity) — built from catalog data only, never fabricated."""
+    """Deterministic template copy for rule verdicts - built from catalog data
+    only, never fabricated."""
     anchor = product_ctx or {}
     short = _short_title(anchor.get("title") or "")
     brand = anchor.get("brand") or ""
     rating = anchor.get("rating") or "n/a"
-    shipping = anchor.get("shipping_timeline") or "1-Day Express Shipping"
     if cause == "RC_COMPARISON":
         alts = anchor.get("similar_products") or []
         alt1 = _short_title(alts[0]["title"]) if alts else "your other pick"
@@ -444,11 +388,8 @@ def _rule_copy(conn, cause: str, product_ctx: dict | None) -> tuple[str, str]:
         return "Same class, different prices", body
     if cause == "RC_QUALITY":
         return (f"Quality-check {short} before you buy",
-                f"Verified buyer reviews summarize why {brand} earns {rating}/5 — "
-                "scan the highlights in 60 seconds.")
-    if cause == "RC_DELIVERY":
-        return (f"{shipping} — order with zero risk",
-                f"{short} ships quickly and returnable within 30 days, no questions asked.")
+                f"Verified buyer reviews summarize why {brand} earns {rating}/5. "
+                "Scan the highlights in 60 seconds.")
     return ("We noticed you're hesitating",
             "Tell us what's holding you back and we'll help.")
 
@@ -476,7 +417,7 @@ def _evaluate_locked(session_id: str, trigger: str, user_id: int,
         # reset/checkout rolls a fresh cart_epoch (handled by reset_session).
         if _epoch_closed.get(session_id) == epoch:
             if trigger in DECISIVE_TRIGGERS:
-                logger.info("[%s] epoch %s closed — %s logged but not evaluated",
+                logger.info("[%s] epoch %s closed - %s logged but not evaluated",
                             session_id[:12], epoch, trigger)
             return
 
@@ -486,14 +427,14 @@ def _evaluate_locked(session_id: str, trigger: str, user_id: int,
             conn.commit()
             return
 
-        # Empty cart: no epoch is active (only reset/checkout can empty it — and a
+        # Empty cart: no epoch is active (only reset/checkout can empty it - and a
         # remove that empties the cart STILL evaluates: every remove is decisive).
         empty = conn.execute(
             "SELECT COUNT(*) AS c FROM cart_items WHERE user_id = ?", (user_id,)
         ).fetchone()["c"] == 0
         if empty and trigger not in DECISIVE_TRIGGERS:
             # Nothing to nudge; the epoch's single eval has not fired yet but the
-            # cart is empty outside a decisive event — stay quiet and re-arm.
+            # cart is empty outside a decisive event - stay quiet and re-arm.
             _sweep_ignored(conn)
             conn.commit()
             return
@@ -505,9 +446,9 @@ def _evaluate_locked(session_id: str, trigger: str, user_id: int,
             conn.commit()
             return
 
-        # Trigger scope is decided in the verdict phase below: instant events
-        # (add/view/search) check only P1/P2; heartbeat beats and window close
-        # run the full taxonomy chain. No heuristic gates — the rules own it.
+        # Trigger scope is owned by the decision service - the trigger event is
+        # sent with every evaluation, so instant events (add/view/search),
+        # dwell beats and the window close are all scoped there.
 
         if trigger == "window_close":
             _mark_closed(session_id, epoch)
@@ -526,66 +467,71 @@ def _evaluate_locked(session_id: str, trigger: str, user_id: int,
             conn.commit()
 
         product_ctx = _product_context(conn, session_id, anchor)
-        try:
-            result = ai_client.evaluate(session_id, feats, product_ctx)
-        except Exception as e:
-            logger.error("[%s] evaluate failed: %s — fail open (no widget)", session_id[:12], e)
-            _log_eval_row(conn, session_id, trigger, {"at_risk": 0, "root_cause_id": "ERROR",
-                                                      "abandonment_probability_raw": 0.0,
-                                                      "confidence_score_raw": 0.5,
-                                                      "guardrail_applied": 0})
-            _upsert_decision(conn, session_id, {
-                "ts": ts, "state": STATE_ALL_CLEAR, "at_risk": 0, "risk_score": 0.0,
-                "root_cause_id": "ERROR", "confidence": 0.5, "guardrail_applied": 0,
-                "headline": "", "body": "", "explanation": "ai unavailable",
-                "shap_drivers": None, "intervention_id": None,
-            }, epoch)
-            conn.commit()
-            return
+        if trigger == "add_to_cart":
+            # Adding to the cart is a positive signal - no widget ever appears
+            # from it, and an at-risk flag at the moment of adding would mislead
+            # the admin trail. The decision service is consulted on dwell beats,
+            # window close, and remove evals only.
+            result = {"at_risk": 0, "abandonment_probability_raw": None,
+                      "root_cause_id": None, "confidence_score_raw": None,
+                      "class_probabilities": None, "shap_drivers": None,
+                      "guardrail_applied": 0, "copy_source": "template"}
+        else:
+            try:
+                result = ai_client.evaluate(session_id, feats, product_ctx, trigger)
+            except Exception as e:
+                logger.error("[%s] evaluate failed: %s - fail open (no widget)", session_id[:12], e)
+                _log_eval_row(conn, session_id, trigger, {"at_risk": 0, "root_cause_id": "ERROR",
+                                                          "abandonment_probability_raw": 0.0,
+                                                          "confidence_score_raw": 0.5,
+                                                          "guardrail_applied": 0})
+                _upsert_decision(conn, session_id, {
+                    "ts": ts, "state": STATE_ALL_CLEAR, "at_risk": 0, "risk_score": 0.0,
+                    "root_cause_id": "ERROR", "confidence": 0.5, "guardrail_applied": 0,
+                    "headline": "", "body": "", "explanation": "ai unavailable",
+                    "shap_drivers": None, "intervention_id": None,
+                }, epoch)
+                conn.commit()
+                return
 
         at_risk = bool(result.get("at_risk"))
-        risk = float(result.get("abandonment_probability_raw", 0.0))
+        raw_risk = result.get("abandonment_probability_raw")
+        risk = float(raw_risk) if raw_risk is not None else 0.0
 
         # ── Verdict phase ────────────────────────────────────────────────────
-        # The taxonomy owns the cause: instant events (add/view/search) check
-        # only P1/P2; heartbeat beats and window close run the full chain.
-        # Model A is the at-risk gate on every eval; Model B is the honest
-        # fallback ONLY at window close when no rule fires (P6/P7 — LOW_INTENT /
-        # GENERIC — are unreachable on live timed evals, so the model owns them).
-        instant_scope = trigger not in ("heartbeat", "window_close")
+        # The decision service owns every verdict; the storefront is pure
+        # orchestration - it trusts root_cause_id and decision_source from the
+        # response and only resolves quiet vs widget paths, offer copy, and the
+        # single-intervention-per-epoch close.
         is_beat = trigger == "heartbeat"
         is_close = trigger == "window_close"
 
-        cause = None
-        decision_source = None
-        if at_risk:
-            if instant_scope:
-                cause, decision_source = _instant_verdict(feats)
-            else:
-                cause, decision_source = _taxonomy_verdict(
-                    conn, session_id, feats, anchor, is_beat, is_close)
+        cause = result.get("root_cause_id") or None
+        decision_source = result.get("decision_source") or "model"
+        conf_raw = result.get("confidence_score_raw")
+        confidence = float(conf_raw) if conf_raw is not None else None
+        guardrail = bool(result.get("guardrail_applied"))
+        copy_source = result.get("copy_source", "template")
 
-        confidence = None
-        guardrail = False
-        copy_source = "template"
-        if cause is None:
+        if not at_risk or cause is None:
             if not is_close:
-                # No rule in scope on an instant/beat event — stay quiet and
-                # keep the epoch armed (the 120s close is the final verdict).
-                scope_name = "instant" if instant_scope else "beat"
-                logger.info("[%s] EVAL: at_risk=%s no rule in %s scope — quiet",
+                # Organic / no verdict in scope on an instant or beat event -
+                # stay quiet and keep the epoch armed (the 120s close is the
+                # final verdict).
+                scope_name = "instant" if not is_beat else "beat"
+                logger.info("[%s] EVAL: at_risk=%s no verdict in %s scope - quiet",
                             session_id[:12], at_risk, scope_name)
                 _log_eval_row(conn, session_id, trigger, {
-                    "at_risk": int(at_risk), "abandonment_probability_raw": risk,
+                    "at_risk": int(at_risk), "abandonment_probability_raw": raw_risk,
                     "root_cause_id": None, "confidence_score_raw": None,
                     "guardrail_applied": 0,
-                }, "taxonomy_rule")
+                }, result.get("decision_source") or "taxonomy_rule")
                 if not is_beat and not _epoch_has_intervention(conn, session_id, epoch):
                     _upsert_decision(conn, session_id, {
                         "ts": ts, "state": STATE_ALL_CLEAR, "at_risk": int(at_risk),
                         "risk_score": risk, "root_cause_id": None, "confidence": None,
                         "guardrail_applied": 0, "headline": "", "body": "",
-                        "explanation": f"No taxonomy rule fired in {scope_name} scope — quiet.",
+                        "explanation": f"Session active in {scope_name} scope: no decisive signal yet.",
                         "shap_drivers": result.get("shap_drivers"),
                         "intervention_id": None,
                     }, epoch)
@@ -594,22 +540,50 @@ def _evaluate_locked(session_id: str, trigger: str, user_id: int,
                 conn.commit()
                 return
 
-            # Window close, no rule fired → Model A/B fallback (honest final verdict).
-            cause = result.get("root_cause_id", "RC_GENERIC")
+            # Window close without an at-risk verdict - organic close: the epoch
+            # resolves all-clear with the honest risk score.
+            _log_eval_row(conn, session_id, trigger, {
+                "at_risk": int(at_risk), "abandonment_probability_raw": raw_risk,
+                "root_cause_id": None, "confidence_score_raw": None,
+                "guardrail_applied": 0,
+            }, "model")
+            _upsert_decision(conn, session_id, {
+                "ts": ts, "state": STATE_ALL_CLEAR, "at_risk": int(at_risk),
+                "risk_score": risk, "root_cause_id": None, "confidence": None,
+                "guardrail_applied": 0, "headline": "", "body": "",
+                "explanation": "Window closed. Session evaluated as organic (no at-risk verdict).",
+                "shap_drivers": result.get("shap_drivers"),
+                "intervention_id": None,
+            }, epoch)
+            _sweep_ignored(conn)
+            conn.commit()
+            return
+
+        if cause == "RC_DELIVERY":
+            # RC_DELIVERY was removed from the system; the classifier may still
+            # know the old label space - remap to the generic fallback so the
+            # epoch still resolves with honest copy; the eval trail records
+            # RC_GENERIC too.
+            cause = "RC_GENERIC"
             decision_source = "model"
-            confidence = float(result.get("confidence_score_raw", 0.5))
-            guardrail = bool(result.get("guardrail_applied"))
-            copy_source = result.get("copy_source", "template")
+            result = {**result, "root_cause_id": "RC_GENERIC",
+                      "intervention_headline": None, "intervention_body": None,
+                      "copy_source": "template"}
+            copy_source = "template"
 
         if decision_source == "model":
             explanation = result.get("explanation", "")
+        elif confidence is not None:
+            explanation = (
+                f"Root cause classified from live features ({cause}). "
+                f"Classifier confidence {confidence:.3f}; Model A risk {risk:.3f}."
+            )
         else:
             explanation = (
-                f"Taxonomy verdict: {cause} matched live features "
-                f"({'instant' if instant_scope else 'beat' if is_beat else 'close'} scope) — "
-                "deterministic P1–P7 chain (bypasses Model B)."
+                f"Root cause classified from live features ({cause}). "
+                f"Model A risk {risk:.3f}."
             )
-
+        
         logger.info("[%s] EVAL: at_risk=%s cause=%s conf=%s risk=%s guardrail=%s copy=%s trigger=%s source=%s",
                     session_id[:12], at_risk, cause,
                     f"{confidence:.3f}" if confidence is not None else "None",
@@ -631,15 +605,15 @@ def _evaluate_locked(session_id: str, trigger: str, user_id: int,
             "anchor_product": (product_ctx or {}).get("anchor_product") or None,
         }
 
-        # Removal-triggered widgets: the item is already gone — the standard
+        # Removal-triggered widgets: the item is already gone - the standard
         # "your cart is safe" copy would lie. Use removal-aware body instead.
         removal_body = None
         if trigger == "remove_from_cart" and at_risk:
             title = (product_ctx or {}).get("title") or ""
             short = _short_title(title)
             removal_body = (
-                f"Changed your mind? {short} is a quick search away — "
-                "add it back and today's offer stays alive."
+                f"Changed your mind? {short} is a quick search away. "
+                "Add it back and today's offer stays alive."
             )
 
         if not at_risk:
@@ -653,14 +627,14 @@ def _evaluate_locked(session_id: str, trigger: str, user_id: int,
             conn.commit()
             return
 
-        # ── Widget path (single intervention per epoch — closes after this) ──
+        # ── Widget path (single intervention per epoch - closes after this) ──
         offer_type = offer_expires_at = None
         if cause == "RC_PRICE":
-            # Storefront is authoritative for RC_PRICE copy — regardless of
-            # whether the cause came from the taxonomy or the Model B fallback:
-            # the matrix picks EMI or free-delivery deterministically, anchored
-            # on the CART (the item that would pay) — never the context anchor,
-            # which may not be in the cart.
+            # Storefront is authoritative for RC_PRICE copy - regardless of
+            # how the cause was classified: the matrix picks EMI or
+            # free-delivery deterministically, anchored on the CART (the item
+            # that would pay) - never the context anchor, which may not be in
+            # the cart.
             headline, body, offer_type, offer_expires_at = _offer_copy(conn, user_id)
             base["offer_type"] = offer_type
             base["offer_expires_at"] = offer_expires_at
@@ -680,14 +654,20 @@ def _evaluate_locked(session_id: str, trigger: str, user_id: int,
                                                     "headline": GUARDRAIL_COPY["headline"],
                                                     "body": body,
                                                     "intervention_id": iv_id}, epoch)
-                # Phase 1: Single intervention per epoch — close after any at-risk verdict.
+                # Phase 1: Single intervention per epoch - close after any at-risk verdict.
                 _mark_closed(session_id, epoch)
                 _sweep_ignored(conn)
                 conn.commit()
                 return
             headline = result.get("intervention_headline")
             body = removal_body or result.get("intervention_body")
-            if copy_source == "gemini":
+            if headline is None:
+                # Remapped label (RC_DELIVERY → RC_GENERIC): the pipeline has no
+                # copy for the remap - use the generic template copy.
+                headline, body = _rule_copy(conn, "RC_GENERIC", product_ctx)
+                if removal_body:
+                    body = removal_body
+            elif copy_source == "gemini":
                 conn.execute(
                     "UPDATE intervention_log SET llm_used = 1 WHERE session_id = ? AND root_cause_id = ?",
                     (session_id, cause),
@@ -697,11 +677,11 @@ def _evaluate_locked(session_id: str, trigger: str, user_id: int,
 
         # Single-intervention guarantee, enforced at WRITE time too: if another
         # eval landed a verdict while this one was in flight, the epoch is
-        # closed — this verdict loses the race and is dropped. The window-close
+        # closed - this verdict loses the race and is dropped. The window-close
         # eval is exempt: it closed the epoch at entry (its own final verdict)
         # and is the only eval that can reach this point with the epoch closed.
         if not is_close_trigger and _epoch_has_intervention(conn, session_id, epoch):
-            logger.info("[%s] eval raced a delivered epoch — verdict dropped (trigger=%s)",
+            logger.info("[%s] eval raced a delivered epoch - verdict dropped (trigger=%s)",
                         session_id[:12], trigger)
             _sweep_ignored(conn)
             conn.commit()
@@ -716,7 +696,7 @@ def _evaluate_locked(session_id: str, trigger: str, user_id: int,
                                             "headline": headline,
                                             "body": body,
                                             "intervention_id": iv_id}, epoch)
-        # Phase 1: Single intervention per epoch — close after any at-risk verdict.
+        # Phase 1: Single intervention per epoch - close after any at-risk verdict.
         _mark_closed(session_id, epoch)
 
         _sweep_ignored(conn)
@@ -750,7 +730,7 @@ def _debounced_eval(session_id: str) -> None:
         age = time.monotonic() - req[0]
         if age < DEBOUNCE_S - 0.05:
             _last_request[session_id] = req  # superseded by a newer request
-            # Re-arm: the request still owes an evaluation — schedule the next
+            # Re-arm: the request still owes an evaluation - schedule the next
             # debounce tick instead of stranding it until another timer fires.
             threading.Timer(max(DEBOUNCE_S - age, 0.05), _debounced_eval,
                             args=[session_id]).start()
@@ -761,10 +741,10 @@ def _debounced_eval(session_id: str) -> None:
 
 def register_heartbeat(user_id: int, session_id: str, sku_id: str, ts_ms: int | None = None) -> bool:
     """A 10s dwell beat for a single SKU. EVERY beat triggers an evaluation
-    (trigger='heartbeat'); the taxonomy decides whether anything is due at this
-    dwell depth (P3 high-ticket ~10s, P4 quality ~20s, offers override, …).
-    Dwell is tracked per SKU (never pooled) for heartbeat_dwell()/admin, and
-    the registry is cleared only by reset_session (cart empty/checkout)."""
+    (trigger='heartbeat'); the decision service decides whether anything is
+    due at this dwell depth. Dwell is tracked per SKU (never pooled) for
+    heartbeat_dwell()/admin, and the registry is cleared only by reset_session
+    (cart empty/checkout)."""
     now = ts_ms or _now_ms()
     with _lock:
         rec = _heartbeat_seen.setdefault(session_id, {}).setdefault(sku_id, {"first": now})
@@ -775,7 +755,7 @@ def register_heartbeat(user_id: int, session_id: str, sku_id: str, ts_ms: int | 
 
 
 def heartbeat_dwell(session_id: str, sku_id: str) -> int:
-    """Current dwell (ms) for a SKU in this session — used for logging/admin."""
+    """Current dwell (ms) for a SKU in this session - used for logging/admin."""
     with _lock:
         rec = _heartbeat_seen.get(session_id, {}).get(sku_id)
     return (_now_ms() - rec["first"]) if rec else 0
@@ -815,74 +795,14 @@ def reset_session(user_id: int, session_id: str) -> None:
         _heartbeat_seen.pop(session_id, None)
         _window_anchor.pop(session_id, None)
         _last_request.pop(session_id, None)
-    # _cancel_close_timer takes _lock itself — must run OUTSIDE the block above
+    # _cancel_close_timer takes _lock itself - must run OUTSIDE the block above
     # (non-reentrant Lock: nested acquisition self-deadlocks, wedging every
     # subsequent cart POST while holding _lock forever).
     _cancel_close_timer(session_id)
 
 
-def trigger_delivery_intervention(user_id: int, session_id: str, product_ctx: dict | None = None) -> dict | None:
-    """Direct RC_DELIVERY intervention — bypasses Model A/B entirely.
-    Fires immediately when user clicks 'Learn More' on the delivery section.
-    Marks epoch closed after pushing."""
-    conn = db.get_conn()
-    try:
-        ep = _epoch_of(conn, user_id)
-        if ep is None or ep[0] != session_id:
-            return None
-        _, epoch = ep
-
-        # Don't fire if epoch is already closed
-        if _epoch_closed.get(session_id) == epoch:
-            logger.info("[%s] delivery trigger skipped — epoch already closed", session_id[:12])
-            return None
-
-        ts = time.strftime("%Y-%m-%d %H:%M:%S")
-        cause = "RC_DELIVERY"
-
-        # Build copy from product context
-        shipping = "Arriving quickly"
-        short = "this item"
-        if product_ctx:
-            shipping = product_ctx.get("shipping_timeline") or shipping
-            title = product_ctx.get("title") or ""
-            words = title.split("(")[0].strip().split()
-            short = " ".join(words[:4]) + ("…" if len(words) > 4 else "") if words else short
-
-        headline = f"Arriving fast — {shipping}, free returns"
-        body = f"Order {short} today; returns are on us if it's not right for you."
-        explanation = "Signal: user explicitly clicked Delivery Learn More — direct RC_DELIVERY trigger (bypasses ML)."
-
-        iv_id = _upsert_intervention(conn, session_id, ts, cause, explanation, headline, body,
-                                     decision_source="deterministic_override", cart_epoch=epoch)
-
-        decision = {
-            "ts": ts, "state": STATE_SPECIFIC, "at_risk": 1, "risk_score": None,
-            "root_cause_id": cause, "confidence": None, "guardrail_applied": 0,
-            "headline": headline, "body": body, "explanation": explanation,
-            "shap_drivers": None, "intervention_id": iv_id,
-            "decision_source": "deterministic_override",
-        }
-        if product_ctx and product_ctx.get("sku_id"):
-            decision["anchor_product"] = {
-                "sku_id": product_ctx["sku_id"],
-                "title": product_ctx.get("title"),
-                "brand": product_ctx.get("brand"),
-                "price_inr": product_ctx.get("price_inr"),
-                "shipping_timeline": product_ctx.get("shipping_timeline"),
-            }
-        _upsert_decision(conn, session_id, decision, epoch)
-        _mark_closed(session_id, epoch)
-
-        conn.commit()
-        logger.info("[%s] DIRECT DELIVERY TRIGGER: iv_id=%d — epoch closed", session_id[:12], iv_id)
-        return {"intervention_id": iv_id, "headline": headline, "body": body}
-    finally:
-        conn.close()
-
-
 def _cart_anchor_product(conn, user_id: int) -> dict | None:
-    """First cart item as the offer anchor (RC_PRICE verdicts) — the product
+    """First cart item as the offer anchor (RC_PRICE verdicts) - the product
     the offer actually touches: the EMI item, or part of the free-delivery
     order. Never a product that isn't in the cart."""
     row = conn.execute(
@@ -905,7 +825,7 @@ def monthly_emi(price_inr: float) -> int:
 
 def preview_remove_intervention(user_id: int, session_id: str, sku_id: str) -> dict | None:
     """Synchronous RC_PRICE removal gate (blocking modal). Evaluates BEFORE the
-    item is deleted — with the removal counted as if it already happened (temp
+    item is deleted - with the removal counted as if it already happened (temp
     in-transaction event), so the verdict matches the real post-delete eval;
     the frontend only performs the real remove after the modal resolves.
     Returns a modal payload when the removal should be blocked
@@ -935,7 +855,7 @@ def preview_remove_intervention(user_id: int, session_id: str, sku_id: str) -> d
 
         # Evaluate the session AS IF the removal already happened: the removal
         # is the strongest at-risk signal and the real post-delete eval sees it
-        # — the preview must produce the same verdict. The temp event lives in
+        # - the preview must produce the same verdict. The temp event lives in
         # this transaction only (deleted before any commit, so it never persists
         # when the modal's keep-path resolves).
         now = _now_ms()
@@ -950,19 +870,23 @@ def preview_remove_intervention(user_id: int, session_id: str, sku_id: str) -> d
             return None
         product_ctx = _product_context(conn, session_id, anchor)
         try:
-            result = ai_client.evaluate(session_id, feats, product_ctx)
+            result = ai_client.evaluate(session_id, feats, product_ctx, "remove_preview")
         except Exception as e:
-            logger.error("[%s] remove-preview evaluate failed: %s — plain remove", session_id[:12], e)
+            logger.error("[%s] remove-preview evaluate failed: %s - plain remove", session_id[:12], e)
             return None
-        # P1 verdict: a removal is RC_PRICE by definition (taxonomy priority 1).
-        # Model A still gates the modal; Model B's cause is never consulted.
+        # A removal is a decisive price-friction signal: the decision service
+        # classifies it as RC_PRICE, and Model A still gates the modal; the
+        # guardrail is deliberately bypassed: the modal copy is
+        # removal-context-specific, so a low-confidence RC_PRICE removal still
+        # gets the modal.
+        cause = result.get("root_cause_id") or "RC_PRICE"
         _log_eval_row(conn, session_id, "remove_preview", {
             "at_risk": int(bool(result.get("at_risk"))),
             "abandonment_probability_raw": float(result.get("abandonment_probability_raw", 0.0)),
-            "root_cause_id": "RC_PRICE",
-            "confidence_score_raw": None,
+            "root_cause_id": cause,
+            "confidence_score_raw": result.get("confidence_score_raw"),
             "guardrail_applied": 0,
-        }, "taxonomy_rule")
+        }, result.get("decision_source") or "taxonomy_rule")
         if not bool(result.get("at_risk")):
             conn.commit()  # persist the eval trail only; no intervention rows pending
             return None
@@ -976,20 +900,23 @@ def preview_remove_intervention(user_id: int, session_id: str, sku_id: str) -> d
         if offer_type == "emi":
             tier = "emi"
             headline = f"Split ₹{price:,} into 3 EMIs of ₹{monthly:,}/mo"
-            body = f"No-cost EMI on {short} — keep it and pay over time instead of all at once."
+            body = f"No-cost EMI on {short}. Keep it and pay over time instead of all at once."
         else:
             # Single non-EMI-eligible item (or EMI already on): the keep-path is
-            # today's free-delivery offer — no price-drop reminders anymore.
+            # today's free-delivery offer - no price-drop reminders anymore.
             tier = "free_delivery"
             headline = f"Remove {short}?"
-            body = "Keep it and delivery on this order is FREE — today only. Remove it and the offer is gone."
-        explanation = "Signal: remove_from_cart with RC_PRICE verdict — blocking removal modal (confidence gate bypassed)."
+            body = "Keep it and delivery on this order is FREE (today only). Remove it and the offer is gone."
+        explanation = (
+            "Root cause classified from live features (RC_PRICE, removal signal); "
+            "blocking removal modal."
+        )
 
         iv_id = _upsert_intervention(conn, session_id, ts, "RC_PRICE", explanation, headline, body,
                                      decision_source="taxonomy_rule", cart_epoch=epoch)
         _mark_closed(session_id, epoch)
         conn.commit()
-        logger.info("[%s] REMOVE-PREVIEW MODAL: iv_id=%d tier=%s — item kept, epoch closed",
+        logger.info("[%s] REMOVE-PREVIEW MODAL: iv_id=%d tier=%s - item kept, epoch closed",
                     session_id[:12], iv_id, tier)
         return {
             "intervention_id": iv_id,
@@ -1038,7 +965,7 @@ def record_interaction(conn, intervention_id: int, response: str,
         state = "interacted"
     if response == "ignore" and state is None:
         # Explicit ignored (removal modal close / remove-anyway): unlike
-        # 'dismiss', the row is RESOLVED — it can no longer convert.
+        # 'dismiss', the row is RESOLVED - it can no longer convert.
         conn.execute(
             "UPDATE intervention_log SET user_response = 'ignored', responded_ts = ?, action = ? "
             "WHERE id = ?",
@@ -1050,7 +977,7 @@ def record_interaction(conn, intervention_id: int, response: str,
 
 def mark_converted(conn, user_id: int, session_id: str, order_id: str) -> None:
     """Checkout success: every open or interacted row of the CURRENT cart epoch
-    becomes 'converted' (uniform — the cart converted, no cause attribution).
+    becomes 'converted' (uniform - the cart converted, no cause attribution).
     Rows already 'ignored' stay ignored. Call BEFORE the cart_epoch roll."""
     epoch_row = conn.execute(
         "SELECT cart_epoch FROM user_state WHERE user_id = ?", (user_id,)
@@ -1076,7 +1003,7 @@ def mark_ignored_for_logout(conn, session_id: str) -> None:
 
 def select_offer(conn, user_id: int) -> tuple[str | None, int | None]:
     """Deterministic RC_PRICE offer selector (SKU-count based):
-      • >= 2 distinct SKUs  -> free_delivery (always — delivery is one cart line,
+      • >= 2 distinct SKUs  -> free_delivery (always - delivery is one cart line,
         so the waiver covers the whole order; new items stay covered)
       • 1 SKU, EMI-eligible (products.emi_available) and not already on EMI -> emi
       • 1 SKU, not eligible, OR already on EMI -> free_delivery (fallback)
@@ -1107,8 +1034,8 @@ def select_offer(conn, user_id: int) -> tuple[str | None, int | None]:
 
 
 FREE_DELIVERY_COPY = {
-    "headline": "Free delivery on this order — today only",
-    "body": "Checkout now and delivery is FREE. Add more to your cart — it stays free.",
+    "headline": "Free delivery on this order (today only)",
+    "body": "Checkout now and delivery is FREE. Add more to your cart - it stays free.",
 }
 
 
@@ -1119,7 +1046,7 @@ def _short_title(title: str) -> str:
 
 def _offer_copy(conn, user_id: int) -> tuple[str, str, str, int | None]:
     """Builds the RC_PRICE headline/body + offer_type/expires from the matrix,
-    anchored on the CART — the item that would actually pay the EMI. Never the
+    anchored on the CART - the item that would actually pay the EMI. Never the
     context anchor: that product may not be in the cart (the Nike-AF1-EMI bug
     class), and EMI copy about a product the user isn't buying is a lie."""
     offer_type, expires = select_offer(conn, user_id)
@@ -1138,7 +1065,7 @@ def _offer_copy(conn, user_id: int) -> tuple[str, str, str, int | None]:
                 title = p["title"] or title
         monthly = monthly_emi(price)
         headline = f"Split ₹{price:,} into 3 EMIs of ₹{monthly:,}/mo"
-        body = f"No-cost EMI on {_short_title(title)} — pay over time instead of all at once."
+        body = f"No-cost EMI on {_short_title(title)} - pay over time instead of all at once."
     else:
         headline = FREE_DELIVERY_COPY["headline"]
         body = FREE_DELIVERY_COPY["body"]
@@ -1146,7 +1073,7 @@ def _offer_copy(conn, user_id: int) -> tuple[str, str, str, int | None]:
 
 
 def trigger_payment_intervention(user_id: int, session_id: str) -> dict | None:
-    """RC_PAYMENT_ISSUE — checkout-time technical event. NOT subject to the
+    """RC_PAYMENT_ISSUE - checkout-time technical event. NOT subject to the
     epoch-closed gate (payment can fail after the shopping epoch already closed),
     but DOES close the epoch on the way out so no further shopping widget can
     fire alongside the payment-failure UI. Coexists with the shopping row in the
@@ -1161,8 +1088,8 @@ def trigger_payment_intervention(user_id: int, session_id: str) -> dict | None:
         ts = time.strftime("%Y-%m-%d %H:%M:%S")
         cause = "RC_PAYMENT_ISSUE"
         headline = "Payment didn't go through"
-        body = "Your payment was declined — contact support to complete your order. Your cart is safe."
-        explanation = "Signal: checkout payment failure — direct RC_PAYMENT_ISSUE trigger (bypasses ML, exempt from epoch-closed gate)."
+        body = "Your payment was declined - contact support to complete your order. Your cart is safe."
+        explanation = "Signal: checkout payment failure - direct RC_PAYMENT_ISSUE trigger (bypasses ML, exempt from epoch-closed gate)."
 
         iv_id = _upsert_intervention(conn, session_id, ts, cause, explanation, headline, body,
                                      decision_source="event", cart_epoch=epoch)
@@ -1171,7 +1098,7 @@ def trigger_payment_intervention(user_id: int, session_id: str) -> dict | None:
         _mark_closed(session_id, epoch)
 
         conn.commit()
-        logger.info("[%s] PAYMENT TRIGGER: iv_id=%d — epoch closed", session_id[:12], iv_id)
+        logger.info("[%s] PAYMENT TRIGGER: iv_id=%d - epoch closed", session_id[:12], iv_id)
         return {"intervention_id": iv_id, "headline": headline, "body": body}
     finally:
         conn.close()
@@ -1179,7 +1106,7 @@ def trigger_payment_intervention(user_id: int, session_id: str) -> dict | None:
 
 def run_sweep() -> list[dict]:
     """Background housekeeping: resolve stale open rows to 'ignored' (600s).
-    Price-drop alerts were removed — nothing to fire, return empty for the
+    Price-drop alerts were removed - nothing to fire, return empty for the
     WS loop's back-compat."""
     conn = db.get_conn()
     try:
