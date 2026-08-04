@@ -100,12 +100,19 @@ SPEC_TEMPLATES = {
         ("Connectivity", ["Bluetooth Version", "GPS", "Wi-Fi", "NFC"]),
         ("Warranty", ["Warranty Summary"]),
     ],
-    "Cameras & Gaming": [
+    "Cameras": [
         ("General", ["Model Number", "Type", "Body Material", "Weight"]),
         ("Imaging", ["Sensor Type", "Effective Pixels", "ISO Range", "Shutter Speed",
                      "Max Video Resolution", "Image Stabilization", "Autofocus Points"]),
         ("Features", ["Screen", "Viewfinder", "Storage Support", "Battery Life",
                       "Wireless Connectivity", "Microphone Input"]),
+        ("Warranty", ["Warranty Summary"]),
+    ],
+    "Gaming Consoles": [
+        ("General", ["Model Number", "Platform", "Color", "Weight", "Power Supply"]),
+        ("Performance", ["Processor", "GPU", "RAM", "Storage", "Ray Tracing"]),
+        ("Display & Sound", ["Max Output Resolution", "HDR Support", "Audio Technology", "HDMI Standard"]),
+        ("Controllers & Connectivity", ["Included Controller", "Haptic Feedback", "Wi-Fi", "Bluetooth", "USB Ports"]),
         ("Warranty", ["Warranty Summary"]),
     ],
     "Home Electronics & TVs": [
@@ -129,13 +136,6 @@ SPEC_TEMPLATES = {
         ("Material & Build", ["Upper Material", "Sole Material", "Closure", "Cushioning",
                               "Insole", "Outsole"]),
         ("Fit", ["Size Range", "Width", "Occasion", "Care Instructions"]),
-        ("Warranty", ["Warranty Summary"]),
-    ],
-    "Books & Stationery": [
-        ("General", ["Author", "Publisher", "Edition", "Format", "Language",
-                     "No. of Pages", "ISBN"]),
-        ("Details", ["Genre", "Binding", "Illustrations", "Reading Age",
-                     "Dimensions", "Weight"]),
         ("Warranty", ["Warranty Summary"]),
     ],
     "Sports & Fitness": [
