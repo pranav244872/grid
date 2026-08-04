@@ -169,17 +169,20 @@ def generate_catalog():
             ("SKU-FAS-009", "Red Tape Men's Lightweight Memory Foam Walking Shoes", "Red Tape", 1799.0, 4.2, 28900, 0.80, "Free 3-Day Delivery", 0, "Soft cushioned memory foam insole, breathable mesh upper."),
             ("SKU-FAS-010", "Campus Men's North Running Shoes (Black)", "Campus", 1299.0, 4.0, 35000, 0.76, "Standard 4-Day Delivery", 0, "Phylon sole for lightweight bounce, mesh upper.")
         ],
-        "Cameras & Gaming": [
+        "Cameras": [
             ("SKU-CAM-001", "Sony Alpha ILCE-7M4 Full-Frame Mirrorless Camera (Body)", "Sony", 209990.0, 4.9, 920, 0.99, "Free 1-Day Express Shipping", 1, "33MP Exmor R CMOS sensor, 4K 60p 10-bit 4:2:2 recording."),
             ("SKU-CAM-002", "Canon EOS R6 Mark II Mirrorless Camera with 24-105mm", "Canon", 243995.0, 4.8, 640, 0.97, "Free 1-Day Express Shipping", 1, "24.2MP full-frame CMOS, up to 40fps high-speed shooting."),
-            ("SKU-CAM-003", "Sony PlayStation 5 Console (Slim Disc Edition)", "Sony", 54990.0, 4.9, 14800, 0.98, "Free 1-Day Express Shipping", 1, "Ultra-high speed SSD, DualSense haptic feedback trigger controller."),
-            ("SKU-CAM-004", "Microsoft Xbox Series X Console (1TB 4K)", "Microsoft", 49990.0, 4.7, 4500, 0.94, "Free 1-Day Express Shipping", 1, "12 Teraflops processing power, Quick Resume for multiple games."),
-            ("SKU-CAM-005", "Nintendo Switch OLED Model Console (White)", "Nintendo", 29990.0, 4.8, 8900, 0.96, "Free 2-Day Delivery", 1, "Vibrant 7-inch OLED screen, wide adjustable stand, 64GB storage."),
-            ("SKU-CAM-006", "GoPro HERO12 Black Action Camera", "GoPro", 37990.0, 4.6, 3200, 0.92, "Free 2-Day Delivery", 1, "5.3K60 video resolution, HyperSmooth 6.0 stabilization, waterproof to 33ft."),
-            ("SKU-CAM-007", "DJI Mini 4 Pro Drone with Fly More Combo", "DJI", 94990.0, 4.9, 1100, 0.98, "Free 1-Day Express Shipping", 1, "Under 249g ultra-lightweight, 4K 60fps HDR video, omnidirectional sensing."),
-            ("SKU-CAM-008", "Insta360 X4 8K 360 Action Camera", "Insta360", 44990.0, 4.7, 1890, 0.93, "Free 2-Day Delivery", 1, "Unstoppable 8K 360 video capture, invisible selfie stick effect."),
-            ("SKU-CAM-009", "Logitech G502 X Plus Wireless RGB Gaming Mouse", "Logitech", 13995.0, 4.6, 2800, 0.91, "Free 2-Day Delivery", 1, "LIGHTFORCE hybrid switches, HERO 25K gaming optical sensor."),
-            ("SKU-CAM-010", "SteelSeries Arctis Nova Pro Wireless Headset", "SteelSeries", 34999.0, 4.7, 1400, 0.93, "Free 2-Day Delivery", 1, "GameDAC Gen 2 high-res audio amplifier, active noise cancellation.")
+            ("SKU-CAM-003", "Fujifilm X-T5 Mirrorless Digital Camera (Black)", "Fujifilm", 169999.0, 4.8, 810, 0.96, "Free 1-Day Express Shipping", 1, "40.2MP X-Trans CMOS 5 HR sensor, 6.2K video, classic dial controls."),
+            ("SKU-CAM-004", "GoPro HERO12 Black Action Camera", "GoPro", 37990.0, 4.6, 3200, 0.92, "Free 2-Day Delivery", 1, "5.3K60 video resolution, HyperSmooth 6.0 stabilization, waterproof to 33ft."),
+            ("SKU-CAM-005", "DJI Mini 4 Pro Drone with Fly More Combo", "DJI", 94990.0, 4.9, 1100, 0.98, "Free 1-Day Express Shipping", 1, "Under 249g ultra-lightweight, 4K 60fps HDR video, omnidirectional sensing."),
+            ("SKU-CAM-006", "Insta360 X4 8K 360 Action Camera", "Insta360", 44990.0, 4.7, 1890, 0.93, "Free 2-Day Delivery", 1, "Unstoppable 8K 360 video capture, invisible selfie stick effect.")
+        ],
+        "Gaming Consoles": [
+            ("SKU-GAM-001", "Sony PlayStation 5 Console (Slim Disc Edition)", "Sony", 54990.0, 4.9, 14800, 0.98, "Free 1-Day Express Shipping", 1, "Ultra-high speed SSD, DualSense haptic feedback trigger controller."),
+            ("SKU-GAM-002", "Microsoft Xbox Series X Console (1TB 4K)", "Microsoft", 49990.0, 4.7, 4500, 0.94, "Free 1-Day Express Shipping", 1, "12 Teraflops processing power, Quick Resume for multiple games."),
+            ("SKU-GAM-003", "Nintendo Switch OLED Model Console (White)", "Nintendo", 29990.0, 4.8, 8900, 0.96, "Free 2-Day Delivery", 1, "Vibrant 7-inch OLED screen, wide adjustable stand, 64GB storage."),
+            ("SKU-GAM-004", "Valve Steam Deck OLED Handheld (512GB)", "Valve", 59990.0, 4.8, 2300, 0.96, "Free 1-Day Express Shipping", 1, "90Hz HDR OLED screen, custom AMD APU, plays entire Steam library PC games."),
+            ("SKU-GAM-005", "ASUS ROG Ally X Handheld Gaming Console (1TB SSD)", "ASUS", 89990.0, 4.7, 1200, 0.94, "Free 1-Day Express Shipping", 1, "AMD Ryzen Z1 Extreme processor, 80Wh battery, 120Hz FHD display.")
         ],
         "Home & Kitchen Appliances": [
             ("SKU-APP-001", "Dyson V15 Detect Extra Cordless Vacuum Cleaner", "Dyson", 65900.0, 4.8, 1890, 0.97, "Free 1-Day Express Shipping", 1, "Laser reveals microscopic dust, Piezo sensor automatically adapts suction."),
@@ -192,18 +195,6 @@ def generate_catalog():
             ("SKU-APP-008", "Kent Grand Plus 9-Liter Mineral RO Water Purifier", "Kent", 16999.0, 4.3, 14200, 0.85, "Free 2-Day Delivery", 1, "RO + UV + UF + TDS control process, zero water wastage technology."),
             ("SKU-APP-009", "Panasonic 27L Convection Microwave Oven", "Panasonic", 11490.0, 4.3, 8500, 0.84, "Free 2-Day Delivery", 1, "Zero oil recipes feature, 360-degree heat wrap technology."),
             ("SKU-APP-010", "Bajaj GX 1 500W Mixer Grinder with 3 Jars", "Bajaj", 2199.0, 4.1, 32000, 0.78, "Free 3-Day Delivery", 0, "500W motor with 18000 RPM, stainless steel jars with overload protector.")
-        ],
-        "Books & Stationery": [
-            ("SKU-BOK-001", "Kindle Paperwhite (16 GB 6.8\" Display with Warm Light)", "Amazon", 14999.0, 4.8, 12500, 0.96, "Free 2-Day Delivery", 1, "300 ppi glare-free screen, waterproof IPX8 design, 10-week battery life."),
-            ("SKU-BOK-002", "Atomic Habits by James Clear (Hardcover Edition)", "Penguin", 799.0, 4.9, 85000, 0.98, "Free 3-Day Delivery", 0, "The definitive guide to breaking bad behaviors and adopting good habits."),
-            ("SKU-BOK-003", "The Psychology of Money by Morgan Housel", "Jaico", 399.0, 4.8, 62000, 0.97, "Free 3-Day Delivery", 0, "Timeless lessons on wealth, greed, and happiness."),
-            ("SKU-BOK-004", "Moleskine Classic Notebook (Hard Cover Large)", "Moleskine", 2495.0, 4.7, 4300, 0.92, "Free 3-Day Delivery", 0, "70 gsm acid-free paper, expandable inner pocket, ribbon bookmark."),
-            ("SKU-BOK-005", "Parker Sonnet Black Lacquer Gold Trim Fountain Pen", "Parker", 8999.0, 4.6, 950, 0.90, "Free 2-Day Delivery", 1, "18K solid gold nib, handcrafted balance and weight distribution."),
-            ("SKU-BOK-006", "Lamy Safari Charcoal Fountain Pen (Medium Nib)", "Lamy", 2850.0, 4.6, 5400, 0.91, "Free 3-Day Delivery", 0, "Sturdy ABS plastic casing, ergonomic wire clip and contoured grip section."),
-            ("SKU-BOK-007", "Ikigai: The Japanese Secret to a Long and Happy Life", "Random House", 499.0, 4.6, 48000, 0.92, "Free 3-Day Delivery", 0, "Inspiring Japanese philosophy on discovering life purpose."),
-            ("SKU-BOK-008", "Rich Dad Poor Dad by Robert T. Kiyosaki", "Plata", 350.0, 4.7, 95000, 0.95, "Free 3-Day Delivery", 0, "What the rich teach their kids about money that the poor do not."),
-            ("SKU-BOK-009", "Faber-Castell Pitt Artist Pen Set (6 Black Pens)", "Faber-Castell", 1199.0, 4.5, 3200, 0.88, "Free 3-Day Delivery", 0, "Pigmented India ink, maximum lightfastness, waterproof, permanent."),
-            ("SKU-BOK-010", "Doms Neon Rubber Tipped Graphite Pencils (Pack of 50)", "Doms", 299.0, 4.3, 14000, 0.81, "Standard 4-Day Delivery", 0, "High quality dark graphite lead, smooth writing experience.")
         ],
         "Sports & Fitness": [
             ("SKU-SPT-001", "Decathlon Domyos Motorized Treadmill Run100E", "Decathlon", 39999.0, 4.5, 1420, 0.89, "Free 2-Day Delivery", 1, "Compact folding design, 14 km/h max speed, 30 pre-set programs."),
@@ -269,9 +260,25 @@ def generate_catalog():
                     "https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=600&auto=format&fit=crop",
                     "https://images.unsplash.com/photo-1595950653106-6c9ebd614d3a?w=600&auto=format&fit=crop",
                 ],
-                "Cameras & Gaming": [
-                    "https://images.unsplash.com/photo-1606813907291-d86efa9b94db?w=600&auto=format&fit=crop",
-                    "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=600&auto=format&fit=crop",
+                "Cameras": [
+                    "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=800&auto=format&fit=crop",
+                    "https://images.unsplash.com/photo-1502920917128-1aa500764cbd?w=800&auto=format&fit=crop",
+                    "https://images.unsplash.com/photo-1512790182412-b19e6d62bc39?w=800&auto=format&fit=crop",
+                ],
+                "Gaming Consoles": [
+                    "https://images.unsplash.com/photo-1606813907291-d86efa9b94db?w=800&auto=format&fit=crop",
+                    "https://images.unsplash.com/photo-1607604276583-eef5d076aa5f?w=800&auto=format&fit=crop",
+                    "https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=800&auto=format&fit=crop",
+                ],
+                "Home & Kitchen Appliances": [
+                    "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?w=800&auto=format&fit=crop",
+                    "https://images.unsplash.com/photo-1584269600464-37b1b58a9fe7?w=800&auto=format&fit=crop",
+                    "https://images.unsplash.com/photo-1570222094114-d054a817e56b?w=800&auto=format&fit=crop",
+                ],
+                "Sports & Fitness": [
+                    "https://images.unsplash.com/photo-1517838277536-f5f99be501cd?w=800&auto=format&fit=crop",
+                    "https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?w=800&auto=format&fit=crop",
+                    "https://images.unsplash.com/photo-1599058945522-28d584b6f0ff?w=800&auto=format&fit=crop",
                 ],
             }
             img_pool = cat_images_map.get(category, ["https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop"])
