@@ -16,7 +16,6 @@ export default function Sessions() {
   const [rows, setRows] = useState([]);
   const [q, setQ] = useState("");
   const [onlyLive, setOnlyLive] = useState(false);
-  const [onlyRisk, setOnlyRisk] = useState(false);
   const [outcome, setOutcome] = useState("all");
 
   useEffect(() => {
@@ -35,7 +34,6 @@ export default function Sessions() {
   const filtered = useMemo(() => {
     let r = rows;
     if (onlyLive) r = r.filter((s) => s.is_live);
-    if (onlyRisk) r = r.filter((s) => s.max_risk != null);
     if (outcome !== "all") r = r.filter((s) => s.outcome === outcome);
     if (q) {
       const needle = q.toLowerCase();
@@ -43,7 +41,7 @@ export default function Sessions() {
         s.session_id.toLowerCase().includes(needle) || s.username.toLowerCase().includes(needle));
     }
     return r;
-  }, [rows, q, onlyLive, onlyRisk, outcome]);
+  }, [rows, q, onlyLive, outcome]);
 
   const counts = useMemo(() => {
     const c = { converted: 0, intervened: 0, unsuccessful: 0 };
@@ -70,12 +68,6 @@ export default function Sessions() {
             onClick={() => setOnlyLive((v) => !v)}
           >
             <span className="ad-live-dot" /> Live only
-          </button>
-          <button
-            className={`ad-pill${onlyRisk ? " on" : ""}`}
-            onClick={() => setOnlyRisk((v) => !v)}
-          >
-            At-risk only
           </button>
         </div>
       </header>

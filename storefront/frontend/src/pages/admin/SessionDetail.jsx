@@ -230,7 +230,7 @@ export default function SessionDetail() {
                 <div className="ad-tl-body">
                   <strong>{m.label}</strong>
                   {ev.sku_id && <SkuChip sku={ev.sku_id} />}
-                  {ev.query && <span className="ad-tl-extra">“{ev.query}”</span>}
+                  {ev.event_type === "search" && ev.query && <span className="ad-tl-extra">“{ev.query}”</span>}
                 </div>
                 <time className="ad-tl-time">{fmtIST(ev.ts_epoch_ms)}</time>
               </li>
