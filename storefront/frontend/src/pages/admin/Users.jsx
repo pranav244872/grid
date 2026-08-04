@@ -46,7 +46,7 @@ export default function Users() {
       <header className="ad-head">
         <div>
           <h1 className="ad-title">Users</h1>
-          <p className="ad-sub">{users.length} accounts · click a row to drill into their sessions</p>
+          <p className="ad-sub">Click a row to see a user's sessions</p>
         </div>
         <div className="ad-head-tools">
           <input
