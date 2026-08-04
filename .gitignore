@@ -10,10 +10,10 @@ ENV/
 .venv
 
 # Data & Models (Do not commit large datasets or trained binaries)
-data/raw/*
-!data/raw/.gitkeep
-data/processed/*
-!data/processed/.gitkeep
+workspace/data/raw/*
+!workspace/data/raw/.gitkeep
+workspace/data/processed/*
+!workspace/data/processed/.gitkeep
 *.zip
 *.tar.gz
 *.csv
@@ -43,8 +43,6 @@ frontend/build/
 frontend/dist/
 frontend/.next/
 storefront/store_backend/static/
-storefront/store_backend/data/*.db
-storefront/store_backend/data/*.db-*
 storefront/frontend/node_modules/
 storefront/frontend/dist/
 
