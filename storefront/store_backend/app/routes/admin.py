@@ -180,6 +180,10 @@ def intervention_explain_ai(intervention_id: int, user: dict = Depends(auth.requ
             "session_id_hash": iv["session_id"],
             "root_cause_id": iv["root_cause_id"],
             "shap_drivers": iv["shap_drivers"],
+            "intervention": {
+                "headline": iv["headline"],
+                "body": iv["body"],
+            },
         })
         # Narration grounding: the trail's own risk/confidence - the chat
         # service narrates these numbers, never a recompute.
@@ -192,15 +196,25 @@ def intervention_explain_ai(intervention_id: int, user: dict = Depends(auth.requ
             session["abandonment_probability_raw"] = ev["risk_score"]
         if ev and ev["confidence"] is not None:
             session["confidence_score_raw"] = ev["confidence"]
+        # Grounding trail: the shopper's actual events + engaged products so the
+        # narrative can describe real behaviour (adds, views, removals) instead
+        # of guessing from aggregate features alone.
+        trail, products = _trail_context_for_session(conn, iv["session_id"])
+        session["event_trail"] = trail
+        session["products"] = products
+        session["add_to_cart_count"] = sum(1 for t in trail if t["event_type"] == "add_to_cart")
+        session["checkout_count"] = sum(1 for t in trail if t["event_type"] in ("checkout", "order_placed"))
         explanation, source = ai_client.explain_admin(
             session,
             product_context=_product_context_for_session(conn, iv["session_id"]),
         )
-        conn.execute(
-            "UPDATE intervention_log SET explanation_ai = ? WHERE id = ?",
-            (explanation, intervention_id),
-        )
-        conn.commit()
+        # Only cache real narratives - a Gemini-down call must retry next time.
+        if explanation:
+            conn.execute(
+                "UPDATE intervention_log SET explanation_ai = ? WHERE id = ?",
+                (explanation, intervention_id),
+            )
+            conn.commit()
         return {"intervention_id": intervention_id, "explanation": explanation,
                 "source": source, "cached": False}
     finally:
@@ -236,6 +250,55 @@ def _product_context_for_session(conn, session_id: str) -> dict | None:
         "shipping_timeline": p["shipping_timeline"],
         "review_summary": p["review_summary"], "similar_products": sims,
     }
+
+
+def _trail_context_for_session(conn, session_id: str) -> tuple[list, list]:
+    """Shopper's raw event trail (newest last) plus one product entry per SKU
+    touched, for narrative grounding. Read-only - never triggers evaluations."""
+    events = conn.execute(
+        "SELECT event_type, sku_id, query, ts_epoch_ms FROM session_events "
+        "WHERE session_id = ? ORDER BY ts_epoch_ms DESC LIMIT 25",
+        (session_id,),
+    ).fetchall()
+    trail = []
+    sku_ids = []
+    for e in reversed(events):
+        trail.append({
+            "event_type": e["event_type"],
+            "sku_id": e["sku_id"],
+            "query": e["query"],
+            "ts_epoch_ms": e["ts_epoch_ms"],
+        })
+        if e["sku_id"] and e["sku_id"] not in sku_ids:
+            sku_ids.append(e["sku_id"])
+    products = []
+    for sku in sku_ids[:12]:
+        p = conn.execute(
+            "SELECT sku_id, title, brand, price_inr, rating, category "
+            "FROM products WHERE sku_id = ?",
+            (sku,),
+        ).fetchone()
+        if p:
+            products.append(dict(p))
+    return trail, products
+
+
+@router.get("/product/{sku_id}")
+def admin_product_lookup(sku_id: str, user: dict = Depends(auth.require_admin)):
+    """Side-effect-free product lookup for the admin UI (hover tooltips).
+    Never logs events or triggers evaluations - that is products.get_product's
+    job, and it must not fire from admin browsing."""
+    conn = db.get_conn()
+    try:
+        p = conn.execute(
+            "SELECT sku_id, title, brand, price_inr, rating FROM products WHERE sku_id = ?",
+            (sku_id,),
+        ).fetchone()
+        if not p:
+            raise HTTPException(status_code=404, detail="Product not found")
+        return dict(p)
+    finally:
+        conn.close()
 
 
 @router.get("/session/{session_id}")
@@ -279,33 +342,35 @@ def list_sessions(limit: int = 200, user: dict = Depends(auth.require_admin)):
     try:
         rows = conn.execute(
             """
-            SELECT se.session_id, se.user_id, u.username,
-                   MIN(se.ts_epoch_ms) AS started_ts, MAX(se.ts_epoch_ms) AS last_ts,
-                   COUNT(*) AS event_count,
-                   (SELECT COUNT(*) FROM evaluation_log el WHERE el.session_id = se.session_id) AS evals,
+            SELECT s.session_id, s.user_id, u.username,
+                   s.started_ts, s.last_ts, s.event_count,
+                   (SELECT COUNT(*) FROM evaluation_log el WHERE el.session_id = s.session_id) AS evals,
                    (SELECT MAX(el2.risk_score) FROM evaluation_log el2
-                    WHERE el2.session_id = se.session_id AND el2.at_risk = 1) AS max_risk,
+                    WHERE el2.session_id = s.session_id AND el2.at_risk = 1) AS max_risk,
                    (SELECT el3.root_cause_id FROM evaluation_log el3
-                    WHERE el3.session_id = se.session_id AND el3.at_risk = 1
+                    WHERE el3.session_id = s.session_id AND el3.at_risk = 1
                     ORDER BY el3.id DESC LIMIT 1) AS last_cause,
-                   (SELECT COUNT(*) FROM intervention_log il WHERE il.session_id = se.session_id) AS interventions,
-                   (SELECT COUNT(*) FROM intervention_log il WHERE il.session_id = se.session_id
+                   (SELECT COUNT(*) FROM intervention_log il WHERE il.session_id = s.session_id) AS interventions,
+                   (SELECT COUNT(*) FROM intervention_log il WHERE il.session_id = s.session_id
                     AND il.user_response = 'converted') AS converted_ivs,
                    (SELECT il.order_id FROM intervention_log il
-                    WHERE il.session_id = se.session_id AND il.user_response = 'converted'
+                    WHERE il.session_id = s.session_id AND il.user_response = 'converted'
                     ORDER BY il.id DESC LIMIT 1) AS order_id,
                    (SELECT COUNT(*) FROM orders o
-                    WHERE o.user_id = se.user_id
-                      AND CAST(strftime('%s', o.created_at) AS INTEGER) * 1000 BETWEEN se.started_ts AND se.last_ts
+                    WHERE o.user_id = s.user_id
+                      AND CAST(strftime('%s', o.created_at) AS INTEGER) * 1000 BETWEEN s.started_ts AND s.last_ts
                       AND NOT EXISTS (SELECT 1 FROM intervention_log il2
-                                      WHERE il2.session_id = se.session_id AND il2.order_id = o.order_id)) AS organic_orders,
+                                      WHERE il2.session_id = s.session_id AND il2.order_id = o.order_id)) AS organic_orders,
                    (SELECT COALESCE(SUM(o.total_amount_inr), 0) FROM orders o
-                    WHERE o.user_id = se.user_id
-                      AND CAST(strftime('%s', o.created_at) AS INTEGER) * 1000 BETWEEN se.started_ts AND se.last_ts) AS spent_inr
-            FROM session_events se
-            JOIN users u ON u.id = se.user_id
-            GROUP BY se.session_id
-            ORDER BY last_ts DESC
+                    WHERE o.user_id = s.user_id
+                      AND CAST(strftime('%s', o.created_at) AS INTEGER) * 1000 BETWEEN s.started_ts AND s.last_ts) AS spent_inr
+            FROM (SELECT se.session_id, se.user_id,
+                         MIN(se.ts_epoch_ms) AS started_ts, MAX(se.ts_epoch_ms) AS last_ts,
+                         COUNT(*) AS event_count
+                  FROM session_events se
+                  GROUP BY se.session_id) s
+            JOIN users u ON u.id = s.user_id
+            ORDER BY s.last_ts DESC
             LIMIT ?
             """,
             (limit,),
